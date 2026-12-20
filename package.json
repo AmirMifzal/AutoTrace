@@ -1,0 +1,35 @@
+{
+  "name": "autotrace",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node precache.mjs",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "android": "npm run build && cap sync android",
+    "server": "node server.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@fontsource-variable/inter": "^5.2.5",
+    "idb": "^8.0.3",
+    "lucide-react": "^0.577.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.0",
+    "@tailwindcss/vite": "^4.1.0",
+    "@types/google.maps": "^3.58.1",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@types/ws": "^8",
+    "prettier": "^3.7.0",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.0.0"
+  }
+}

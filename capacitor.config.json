@@ -1,0 +1,6 @@
+{
+  "appId": "my.autotrace.drive",
+  "appName": "AutoTrace",
+  "webDir": "dist",
+  "android": { "allowMixedContent": false }
+}
