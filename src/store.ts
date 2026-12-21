@@ -333,7 +333,9 @@ export async function refreshPrices(force = false) {
   const day = malaysiaDay()
   if (
     s.refreshing ||
-    (!force && (s.prices?.checked === day || Date.now() < retryAt))
+    (!force &&
+      ((s.prices?.checked === day && s.prices.date <= day && !s.priceError) ||
+        Date.now() < retryAt))
   )
     return
   patch({ refreshing: true, priceError: undefined })
@@ -342,19 +344,25 @@ export async function refreshPrices(force = false) {
     const prices = await updateCache(
       s.prices,
       day,
-      () => fetchPrices(day),
-      force,
+      async () => ({ ...(await fetchPrices(day)), checkedAt: Date.now() }),
+      force || !!s.priceError,
     )
     if (!prices || prices === s.prices) throw Error("Prices unavailable")
     patch({ prices })
     const db = await database
-    await db.put("state", prices, "fuel")
+    await db
+      .put("state", prices, "fuel")
+      .catch(() =>
+        patch({ priceError: "Live prices · could not save offline" }),
+      )
     // Resolve a first-use request that was still pending at trip start.
     const d = s.draft
     if (
       d &&
       !closing &&
-      (!d.effective || d.effective < prices.date) &&
+      (!d.effective ||
+        d.effective < prices.date ||
+        (d.effective === prices.date && d.price == null)) &&
       d.grade &&
       d.grade !== "manual" &&
       prices.date <= malaysiaDay(d.start)

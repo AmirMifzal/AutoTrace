@@ -41,7 +41,7 @@ AutoTrace helps drivers see what happened at a particular point in a journey. Se
 | Trips and replay | Manual or movement-triggered recording, date filters, period summaries, trip comparison, variable-speed replay and CSV/JSON export. |
 | Diagnostics | Supported PID discovery, stored trouble codes, readiness monitors, freeze frame zero and timestamped scan history. Selected codes include inspection guidance. |
 | Driving behaviour | Harsh braking and acceleration, idle duration, frequent speed changes, high RPM, configurable thresholds and score trends. |
-| Fuel and expenses | Refuelling records, estimated consumption, idle fuel and trip costs. ECU fuel rate takes priority over the petrol-only mass airflow estimate. |
+| Fuel and expenses | Malaysian pump prices, estimated consumption, idle fuel and trip costs. ECU fuel rate takes priority over the petrol-only mass airflow estimate. |
 | Health and maintenance | Temperature and voltage alerts, repeated fault counts, manual mileage, service expenses and reminders by date or distance. |
 | Vehicle profiles | Separate trips, scans, photos, adapter details and maintenance records for each vehicle. |
 
@@ -195,7 +195,7 @@ Copy [`.env.example`](.env.example) to `.env.local` for web settings. Restart Vi
 |---|---|---|---|
 | MYR (RM) | km · km/h | °C | L/100 km · km/L |
 
-**Fuel & costs** checks [data.gov.my](https://data.gov.my/data-catalogue/fuelprice) daily in Malaysia time and caches the latest effective prices locally. Petrol and hybrid profiles default to RON95, diesel to Peninsular diesel. Select East Malaysia diesel, RON97, BUDI95 or a manual RM/L rate per vehicle. Saved trips keep their prices. Refuelling records are independent.
+**Fuel & costs** checks [data.gov.my](https://data.gov.my/data-catalogue/fuelprice) daily in Malaysia time and caches the latest effective prices locally. Petrol and hybrid profiles default to RON95, diesel to Peninsular diesel. Select East Malaysia diesel, RON97, BUDI95 or a manual RM/L rate per vehicle. Saved trips keep their prices. Enter the remaining BUDI95 litres each month. Estimated usage above this balance uses the RON95 rate.
 
 For BUDI95, enter this vehicle’s remaining monthly litres. Completed trips reduce the estimated balance only. Excess litres use RON95. Reconcile manually with your actual balance. No government account is accessed. Set LIVE_FUEL=1 before running npm test to include the live API check.
 

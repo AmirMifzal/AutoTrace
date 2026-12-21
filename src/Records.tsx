@@ -28,7 +28,8 @@ import {
 } from "./model"
 import { Facts, useNav } from "./ui"
 import { Period, periodStart, sum } from "./Trips"
-import { due, Price } from "./Garage"
+import { due } from "./Garage"
+import { FuelPrices } from "./FuelPrices"
 const definitions: Record<string, string[]> = {
   P0300: [
     "Random or multiple cylinder misfire",
@@ -231,7 +232,7 @@ export function Records({ fuel, trips }: { fuel: boolean; trips: Trip[] }) {
     [form, add] = useState(false),
     { go } = useNav()
   const entries = s.entries
-    .filter((e) => e.car === s.current && (e.category === "Refuel") === fuel)
+    .filter((e) => e.car === s.current && e.category !== "Refuel")
     .sort((a, b) => b.date.localeCompare(a.date))
   const rows = entries.filter((e) => e.date >= periodStart(period))
   const reports = trips
@@ -242,20 +243,25 @@ export function Records({ fuel, trips }: { fuel: boolean; trips: Trip[] }) {
   const change = (list: Entry[]) => save({ entries: list })
   return (
     <div className="stack">
+      {fuel && (
+        <section className="card panel">
+          <FuelPrices key={v.id} litres={litres} />
+        </section>
+      )}
       <section className="card panel stack">
         <div className="row wrap">
-          <h2>{fuel ? "Fuel overview" : "Maintenance overview"}</h2>
+          <h2>{fuel ? "Trip fuel & costs" : "Maintenance overview"}</h2>
           <Period value={period} set={set} />
         </div>
         <Facts
           items={
             fuel
               ? {
-                  "Refuelling expenses": "RM " + num(total ?? 0, 2),
-                  Purchased: num(sum(rows.map((e) => e.litres)) ?? 0) + " L",
+                  "Recorded trips": reports.length,
                   "Est. trip fuel": num(litres, 2) + " L",
-                  "Est. trip cost":
-                    "RM " + num(sum(reports.map((x) => x.a.cost)), 2),
+                  "Saved trip costs": reports.some((x) => x.a.cost != null)
+                    ? "RM " + num(sum(reports.map((x) => x.a.cost)), 2)
+                    : "N/A",
                   "Est. idle fuel":
                     num(sum(reports.map((x) => x.a.idleFuel)), 2) + " L",
                 }
@@ -268,9 +274,7 @@ export function Records({ fuel, trips }: { fuel: boolean; trips: Trip[] }) {
                 }
           }
         />
-        {fuel ? (
-          <Price />
-        ) : (
+        {!fuel && (
           <>
             <form
               className="tools"
@@ -321,58 +325,47 @@ export function Records({ fuel, trips }: { fuel: boolean; trips: Trip[] }) {
           </>
         )}
       </section>
-      <section className="card panel stack">
-        <div className="row wrap">
-          <h2>{fuel ? "Refuelling records" : "Service history"}</h2>
-          <button className="primary" onClick={() => add(!form)}>
-            <Plus />
-            {form ? "Cancel" : fuel ? "Add refuelling" : "Add service"}
-          </button>
-        </div>
-        {form && (
-          <form
-            className="stack"
-            onSubmit={(e) => {
-              e.preventDefault()
-              const f = Object.fromEntries(new FormData(e.currentTarget))
-              const entry: Entry = {
-                id: uid(),
-                car: s.current,
-                category: fuel ? "Refuel" : String(f.category),
-                date: String(f.date),
-                amount: +f.amount,
-                litres: +f.litres || 0,
-                odo: +f.odo,
-                due: String(f.due ?? ""),
-                at: +f.at || 0,
-                note: String(f.note),
-              }
-              void change([entry, ...s.entries])
-              add(false)
-            }}
-          >
-            <div className="formGrid">
-              <label>
-                Date
-                <input
-                  required
-                  name="date"
-                  type="date"
-                  defaultValue={day(Date.now())}
-                />
-              </label>
-              {fuel ? (
+      {!fuel && (
+        <section className="card panel stack">
+          <div className="row wrap">
+            <h2>Service history</h2>
+            <button className="primary" onClick={() => add(!form)}>
+              <Plus />
+              {form ? "Cancel" : "Add service"}
+            </button>
+          </div>
+          {form && (
+            <form
+              className="stack"
+              onSubmit={(e) => {
+                e.preventDefault()
+                const f = Object.fromEntries(new FormData(e.currentTarget))
+                const entry: Entry = {
+                  id: uid(),
+                  car: s.current,
+                  category: String(f.category),
+                  date: String(f.date),
+                  amount: +f.amount,
+                  litres: 0,
+                  odo: +f.odo,
+                  due: String(f.due ?? ""),
+                  at: +f.at || 0,
+                  note: String(f.note),
+                }
+                void change([entry, ...s.entries])
+                add(false)
+              }}
+            >
+              <div className="formGrid">
                 <label>
-                  Litres
+                  Date
                   <input
                     required
-                    name="litres"
-                    type="number"
-                    min=".01"
-                    step=".01"
+                    name="date"
+                    type="date"
+                    defaultValue={day(Date.now())}
                   />
                 </label>
-              ) : (
                 <label>
                   Service
                   <select name="category">
@@ -381,73 +374,72 @@ export function Records({ fuel, trips }: { fuel: boolean; trips: Trip[] }) {
                     ))}
                   </select>
                 </label>
-              )}
-              <label>
-                Amount (RM)
-                <input
-                  name="amount"
-                  type="number"
-                  step=".01"
-                  min="0"
-                  required
-                />
-              </label>
-              <label>
-                Odometer (km)
-                <input
-                  name="odo"
-                  required
-                  type="number"
-                  min="0"
-                  step="any"
-                  defaultValue={Math.round(v.odo)}
-                />
-              </label>
-              {!fuel && (
-                <>
-                  <label>
-                    Next due date
-                    <input type="date" name="due" />
-                  </label>
-                  <label>
-                    Next due (km)
-                    <input type="number" min="0" name="at" />
-                  </label>
-                </>
-              )}
-              <label>
-                Notes
-                <input name="note" />
-              </label>
+                <label>
+                  Amount (RM)
+                  <input
+                    name="amount"
+                    type="number"
+                    step=".01"
+                    min="0"
+                    required
+                  />
+                </label>
+                <label>
+                  Odometer (km)
+                  <input
+                    name="odo"
+                    required
+                    type="number"
+                    min="0"
+                    step="any"
+                    defaultValue={Math.round(v.odo)}
+                  />
+                </label>
+                {!fuel && (
+                  <>
+                    <label>
+                      Next due date
+                      <input type="date" name="due" />
+                    </label>
+                    <label>
+                      Next due (km)
+                      <input type="number" min="0" name="at" />
+                    </label>
+                  </>
+                )}
+                <label>
+                  Notes
+                  <input name="note" />
+                </label>
+              </div>
+              <button>Save record</button>
+            </form>
+          )}
+          {!rows.length && <p>No records in this period.</p>}
+          {rows.map((e) => (
+            <div className="row wrap" key={e.id}>
+              <div>
+                <b>
+                  {e.category} · RM {num(e.amount, 2)}{" "}
+                </b>
+                <small>
+                  {e.date} · {num(e.odo)} km · {e.note}
+                </small>
+              </div>
+              <button
+                className="icon"
+                aria-label="Delete record"
+                onClick={() => {
+                  if (confirm("Delete this record?"))
+                    void change(s.entries.filter((x) => x.id !== e.id))
+                }}
+              >
+                <Trash2 />
+              </button>
             </div>
-            <button>Save record</button>
-          </form>
-        )}
-        {!rows.length && <p>No records in this period.</p>}
-        {rows.map((e) => (
-          <div className="row wrap" key={e.id}>
-            <div>
-              <b>
-                {e.category} · RM {num(e.amount, 2)}{" "}
-                {fuel ? " · " + num(e.litres, 2) + " L" : ""}
-              </b>
-              <small>
-                {e.date} · {num(e.odo)} km · {e.note}
-              </small>
-            </div>
-            <button
-              className="icon"
-              aria-label="Delete record"
-              onClick={() => {
-                if (confirm("Delete this record?"))
-                  void change(s.entries.filter((x) => x.id !== e.id))
-              }}
-            >
-              <Trash2 />
-            </button>
-          </div>
-        ))}
-      </section>
+          ))}
+        </section>
+      )}
       {fuel && (
         <section className="card panel stack">
           <h2>Estimated trip consumption</h2>
@@ -461,7 +453,7 @@ export function Records({ fuel, trips }: { fuel: boolean; trips: Trip[] }) {
               {date(t.start)} · {t.from}
               <span>
                 {num(a.eff)} L/100 km · {num(a.eff ? 100 / a.eff : undefined)}{" "}
-                km/L
+                km/L {a.cost != null && " · RM " + num(a.cost, 2)}
               </span>
             </button>
           ))}

@@ -11,6 +11,7 @@ export type Grade = keyof typeof grades
 export const products = Object.keys(grades) as Grade[]
 export type Prices = {
   date: string
+  checkedAt?: number
   checked: string
   rates: Partial<Record<Grade, number>>
 }
@@ -93,6 +94,8 @@ export async function updateCache(
   try {
     const next = await load()
     if (old && old.date > next.date && old.date <= today) return old
+    if (old && old.date === next.date)
+      return { ...next, rates: { ...old.rates, ...next.rates } }
     return next
   } catch {
     return old
@@ -113,14 +116,14 @@ export function quote(
   const { grade } = choice
   if (grade === "manual")
     return { grade, price: valid(choice.manual) ? choice.manual : undefined }
-  if (!prices || prices.date > today) return { grade }
-  const base = { grade, price: prices.rates[grade], effective: prices.date }
+  const current = prices && prices.date <= today ? prices : undefined
+  const base = { grade, price: current?.rates[grade], effective: current?.date }
   if (grade !== "ron95_budi95") return base
   const remaining =
     choice.month === today.slice(0, 7) && choice.remaining != null
       ? Math.max(0, choice.remaining - (choice.spent ?? 0))
       : undefined
-  return { ...base, remaining, standard: prices.rates.ron95 }
+  return { ...base, remaining, standard: current?.rates.ron95 }
 }
 export function fuelCost(litres: number | undefined, q: Quote) {
   if (litres == null || !Number.isFinite(litres) || litres < 0) return

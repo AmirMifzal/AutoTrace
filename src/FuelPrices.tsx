@@ -1,48 +1,84 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { RefreshCw } from "lucide-react"
-import { car, refreshPrices, tell, useStore, vehicle } from "./store"
+import { car, refreshPrices, useStore, vehicle } from "./store"
 import {
   defaultGrade,
   grades,
   malaysiaDay,
   products,
   quote,
+  fuelCost,
   type Choice,
 } from "./prices"
 import { num } from "./model"
-import { Facts } from "./ui"
 
-const money = (v?: number) =>
-  v == null
+const money = (value?: number) =>
+  value == null
     ? "N/A"
     : "RM " +
-      num(v, Math.abs(v * 100 - Math.round(v * 100)) < 1e-8 ? 2 : 3) +
+      num(
+        value,
+        Math.abs(value * 100 - Math.round(value * 100)) < 1e-8 ? 2 : 3,
+      ) +
       "/L"
-export function FuelPrices() {
+export function FuelPrices({ litres }: { litres?: number }) {
   const s = useStore(),
     v = car(),
     today = malaysiaDay(),
     month = today.slice(0, 7)
+  const [online, setOnline] = useState(navigator.onLine)
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine)
+    window.addEventListener("online", update)
+    window.addEventListener("offline", update)
+    void refreshPrices()
+    return () => {
+      window.removeEventListener("online", update)
+      window.removeEventListener("offline", update)
+    }
+  }, [])
   const prices = s.prices && s.prices.date <= today ? s.prices : undefined
-  const selected: Choice = v.pricing ?? { grade: defaultGrade(v.fuel) }
-  const [grade, set] = useState(selected.grade)
-  const active = quote(selected, prices)
-  const name = selected.grade === "manual" ? "Manual" : grades[selected.grade]
+  const choice = v.pricing ?? { grade: defaultGrade(v.fuel) }
+  const active = quote(choice, prices, today)
+  const budi = choice.grade === "ron95_budi95"
+  const rate = budi && active.remaining === 0 ? active.standard : active.price
+  const estimate = fuelCost(litres, active)
+  const time = prices?.checkedAt
+    ? new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kuala_Lumpur",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      }).format(prices.checkedAt)
+    : ""
+  const status = s.refreshing
+    ? "Refreshing…"
+    : !online
+      ? prices
+        ? "Offline · cached prices"
+        : "Offline · no cached prices"
+      : (s.priceError ??
+        (prices?.checked === today
+          ? "Up to date"
+          : prices
+            ? "Cached prices"
+            : "Prices unavailable"))
+  const change = (fields: Partial<Choice>) =>
+    void vehicle({ ...v, pricing: { ...choice, ...fields } })
   return (
-    <div className="stack">
+    <div className="stack fuelPrices">
       <div className="row wrap">
         <div>
-          <h3>Malaysia fuel prices</h3>
+          <h2>Malaysia fuel prices</h2>
           <small>
-            {prices
-              ? "Effective " +
-                prices.date +
-                " · Checked " +
-                prices.checked +
-                " MYT"
-              : s.refreshing
-                ? "Checking data.gov.my…"
-                : "No cached prices"}
+            {prices ? "Effective " + prices.date + " · " : ""}
+            <a
+              href="https://data.gov.my/data-catalogue/fuelprice"
+              target="_blank"
+              rel="noreferrer"
+            >
+              data.gov.my
+            </a>
           </small>
         </div>
         <button
@@ -50,61 +86,32 @@ export function FuelPrices() {
           onClick={() => void refreshPrices(true)}
         >
           <RefreshCw />
-          {s.refreshing ? "Refreshing…" : "Refresh"}
+          Refresh
         </button>
       </div>
-      {s.priceError && <small className="amber">{s.priceError}</small>}
-      <Facts
-        items={Object.fromEntries(
-          products.map((k) => [grades[k], money(prices?.rates[k])]),
-        )}
-      />
-      <small>
-        Source ·{" "}
-        <a
-          href="https://data.gov.my/data-catalogue/fuelprice"
-          target="_blank"
-          rel="noreferrer"
-        >
-          data.gov.my
-        </a>{" "}
-        · Checked daily
+      <small role="status" aria-live="polite">
+        <span className={s.priceError || !online ? "amber" : ""}>{status}</span>
+        {prices && " · Checked " + prices.checked + " " + time + " MYT"} · Daily
+        refresh
       </small>
-      <b>
-        Next trip · {name} ·{" "}
-        {active.grade === "ron95_budi95"
-          ? active.remaining == null
-            ? "Enter quota"
-            : active.remaining === 0
-              ? "RON95 · " + money(active.standard)
-              : num(active.remaining, 2) + " L left at " + money(active.price)
-          : money(active.price)}
-      </b>
-      <form
-        className="tools"
-        onSubmit={(e) => {
-          e.preventDefault()
-          const data = new FormData(e.currentTarget)
-          const pricing: Choice = { ...selected, grade }
-          if (grade === "manual") pricing.manual = Number(data.get("manual"))
-          if (grade === "ron95_budi95") {
-            const amount = Number(data.get("quota"))
-            if (
-              amount !== selected.remaining ||
-              selected.month !== month ||
-              data.has("reset")
-            )
-              Object.assign(pricing, { remaining: amount, month, spent: 0 })
-          }
-          void vehicle({ ...v, pricing })
-          tell("Pricing saved for future trips")
-        }}
-      >
+      <div className="priceGrid">
+        {products.map((k) => (
+          <div key={k} className={choice.grade === k ? "chosen" : ""}>
+            <small>{grades[k]}</small>
+            <strong>{money(prices?.rates[k])}</strong>
+          </div>
+        ))}
+      </div>
+      <div className="tools priceControls">
         <label>
-          Trip pricing
+          Fuel type · {v.name}
           <select
-            value={grade}
-            onChange={(e) => set(e.target.value as Choice["grade"])}
+            aria-label="Fuel type"
+            disabled={!!s.draft}
+            value={choice.grade}
+            onChange={(e) =>
+              change({ grade: e.target.value as Choice["grade"] })
+            }
           >
             {products.map((k) => (
               <option key={k} value={k}>
@@ -114,60 +121,83 @@ export function FuelPrices() {
             <option value="manual">Manual price</option>
           </select>
         </label>
-        {grade === "manual" && (
+        {budi && (
           <label>
-            Manual RM/L
+            BUDI95 remaining (L) · {month}
             <input
-              name="manual"
+              key={month}
+              disabled={!!s.draft}
+              aria-label="BUDI95 remaining litres"
               type="number"
-              min=".001"
-              step=".001"
-              required
-              defaultValue={selected.manual ?? s.options.price}
+              step="any"
+              min="0"
+              placeholder="Enter remaining litres"
+              defaultValue={
+                active.remaining == null ? "" : +active.remaining.toFixed(3)
+              }
+              onChange={(e) =>
+                change({
+                  month,
+                  remaining:
+                    e.target.value !== "" && e.target.validity.valid
+                      ? e.target.valueAsNumber
+                      : undefined,
+                  spent: 0,
+                })
+              }
             />
           </label>
         )}
-        {grade === "ron95_budi95" && (
-          <>
-            <label>
-              Manual quota balance (L) · {month}
-              <input
-                key={month}
-                name="quota"
-                type="number"
-                min="0"
-                step=".01"
-                required
-                defaultValue={
-                  selected.month === month ? selected.remaining : undefined
-                }
-              />
-            </label>
-            {selected.month === month && !!selected.spent && (
-              <label className="row">
-                <input name="reset" type="checkbox" />
-                Reset estimated usage
-              </label>
-            )}
-          </>
+        {choice.grade === "manual" && (
+          <label>
+            Manual price (RM/L)
+            <input
+              disabled={!!s.draft}
+              type="number"
+              min=".001"
+              step=".001"
+              defaultValue={choice.manual ?? ""}
+              onChange={(e) =>
+                change({
+                  manual:
+                    e.target.value !== "" && e.target.validity.valid
+                      ? e.target.valueAsNumber
+                      : undefined,
+                })
+              }
+            />
+          </label>
         )}
-        <button disabled={!!s.draft} className="primary">
-          Save pricing
-        </button>
-      </form>
-      {grade === "ron95_budi95" && (
+      </div>
+      <div className="row wrap">
+        <b>
+          {budi && active.remaining == null
+            ? "Enter remaining quota"
+            : (budi && active.remaining === 0 ? "RON95" : "Selected rate") +
+              " · " +
+              money(rate)}
+        </b>
+        {litres != null && (
+          <span>
+            Cost of {num(litres, 2)} L at current rates ·{" "}
+            <strong>
+              {estimate == null ? "N/A" : "RM " + num(estimate, 2)}
+            </strong>
+          </span>
+        )}
+      </div>
+      {budi && (
         <small>
-          Enter the remaining balance for this vehicle each month. Saved trips
-          reduce the estimate only. Excess litres use RON95. This does not
-          access your government quota.
+          Enter your balance each month. Saved trips reduce this local estimate.
+          Additional litres use RON95 at {money(active.standard)}. No government
+          account is accessed.
         </small>
       )}
-      {s.draft && (
-        <small>
-          Stop recording to change pricing. Saved trips retain their original
-          rates.
-        </small>
-      )}
+      <small>
+        {s.draft
+          ? "Stop recording to change pricing."
+          : "Selection saves automatically for this vehicle. Saved trip costs keep their original rates."}
+      </small>
     </div>
   )
 }

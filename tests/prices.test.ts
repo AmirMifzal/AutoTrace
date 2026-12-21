@@ -114,9 +114,28 @@ test("same-day cache skips network and failures keep the last good row", async (
   assert.equal(await updateCache(prices, "2026-10-02", offline), prices)
   assert.equal(calls, 1)
   const fresh = { ...prices, checked: "2026-10-02" }
-  assert.equal(
+  assert.deepEqual(
     await updateCache(prices, fresh.checked, async () => fresh),
     fresh,
+  )
+})
+test("partial updates retain fields only for the same effective date", async () => {
+  const tomorrow = "2026-10-02"
+  const partial = { ...prices, checked: tomorrow, rates: { ron97: 7 } }
+  const merged = await updateCache(prices, tomorrow, async () => partial)
+  assert.deepEqual(merged?.rates, { ...prices.rates, ron97: 7 })
+  const next = await updateCache(prices, tomorrow, async () => ({
+    ...partial,
+    date: tomorrow,
+  }))
+  assert.equal(next?.rates.diesel, undefined)
+  assert.equal(
+    quote(
+      { grade: "ron95_budi95", month: "2026-10", remaining: 12 },
+      undefined,
+      day,
+    ).remaining,
+    12,
   )
 })
 test(

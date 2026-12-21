@@ -476,7 +476,12 @@ function App() {
     document.documentElement.classList.toggle("light", s.options.light)
   }, [s.options.light])
   if (!s.loaded)
-    return <div className="empty">{s.message || "Opening your garage…"}</div>
+    return (
+      <div className="launch">
+        <img src="/mark.svg" alt="AutoTrace" width="128" />
+        {s.message}
+      </div>
+    )
   const trips = s.trips.filter((t) => t.car === s.current),
     latest = trips[0],
     demo = isDemo()
@@ -504,7 +509,11 @@ function App() {
             <Drive trip={s.draft} onExit={() => dismiss(s.draft!.id)} />
           )}
         <aside>
-          <button className="brand" onClick={() => go("Home")}>
+          <button
+            aria-label="AutoTrace home"
+            className="brand"
+            onClick={() => go("Home")}
+          >
             <img src="/mark.svg" alt="" />
             <b>AutoTrace</b>
           </button>
@@ -527,7 +536,16 @@ function App() {
         </aside>
         <main>
           <header>
-            <h1>{page === "Home" ? "Dashboard" : page}</h1>
+            <h1>
+              {page === "Home" ? (
+                <>
+                  <img className="mobileMark" src="/mark.svg" alt="AutoTrace" />
+                  Dashboard
+                </>
+              ) : (
+                page
+              )}
+            </h1>
             <div className="tools top">
               {s.draft && page !== "Home" && (
                 <button

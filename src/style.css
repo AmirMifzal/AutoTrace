@@ -234,6 +234,21 @@ button.icon,
   letter-spacing: -1.1px;
   gap: 10px;
 }
+.launch {
+  min-height: 100dvh;
+  background: black;
+  color: white;
+  display: grid;
+  place-items: center;
+  align-content: center;
+}
+.mobileMark {
+  display: none;
+}
+.mobileMark,
+.brand img {
+  border-radius: 22%;
+}
 .brand img {
   width: 38px;
 }
@@ -961,6 +976,16 @@ html {
   }
 }
 @media (max-width: 850px) {
+  h1:has(.mobileMark) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: clamp(16px, 5.2vw, 26px);
+  }
+  .mobileMark {
+    display: block;
+    width: clamp(23px, 7vw, 34px);
+  }
   aside {
     display: none;
   }
@@ -1340,6 +1365,47 @@ html {
 }
 .drive button:last-child {
   margin-bottom: auto;
+}
+.priceGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(146px, 100%), 1fr));
+  gap: 10px;
+}
+.priceGrid > div {
+  background: var(--soft);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+}
+.priceGrid .chosen {
+  background: var(--active);
+  border-color: var(--blue);
+}
+.priceGrid .chosen strong {
+  color: var(--blue);
+}
+.priceControls label {
+  flex: 1;
+  min-width: 0;
+}
+.fuelPrices .priceControls label {
+  flex-basis: min(225px, 100%);
+  min-width: 0;
+}
+@media (max-width: 540px) {
+  .priceGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .priceGrid > div {
+    padding: 10px;
+  }
+  .priceGrid > div:last-child {
+    grid-column: 1/-1;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   * {
