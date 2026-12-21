@@ -1,3 +1,4 @@
+import { MapIntegration } from "./MapIntegration"
 import { FuelPrices } from "./FuelPrices"
 import { bluetooth } from "./ble"
 import { Archive } from "./Archive"
@@ -389,6 +390,7 @@ export function Settings() {
         </small>
         <Connections />
       </section>
+      <MapIntegration />
       <section className="card panel stack">
         <h2>
           <Settings2 />

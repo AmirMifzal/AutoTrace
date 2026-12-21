@@ -174,14 +174,21 @@ Copy [`.env.example`](.env.example) to `.env.local` for web settings. Restart Vi
 
 | Variable | Scope | Default or purpose |
 |---|---|---|
-| `VITE_GOOGLE_MAPS_KEY` | Browser | Unset. Offline route plots remain available. |
 | `VITE_ARCHIVE` | Browser | `false`. Enable only on the self-hosted web build. |
 | `AUTOTRACE_TOKEN` | Server | Required random access token of at least 32 characters |
 | `AUTOTRACE_DB` | Server | `archive.sqlite`. Use a private writable path. |
 | `AUTOTRACE_ORIGIN` | Server | Exact allowed origin, defaulting to the loopback server URL |
 | `PORT` | Server | `8787` |
 
-**Maps** requires billing and the four APIs listed above. Restrict the browser key to the deployment referrer and required APIs, then set quotas. All `VITE_` values are visible to visitors. Never put a server credential there.
+### Google Maps setup
+
+1. In [Google Cloud Console](https://console.cloud.google.com/google/maps-apis/overview), enable billing and **Maps JavaScript API**. Enable **Routes API** for directions, **Places API (New)** for nearby searches and **Geocoding API** for road names only if needed.
+2. Create a dedicated browser API key. Under **Application restrictions → Websites**, allow `https://amirmifzal.github.io/*` for the hosted app, or your own HTTPS origin. Browsers may omit paths from cross-origin referrers. This rule covers the entire GitHub Pages origin, including other projects on that host. For development, use a separate key restricted to the exact local origin and port, such as `http://localhost:5173/*`.
+3. Under **API restrictions**, allow only the APIs enabled above. Set quotas and billing alerts. See [Google’s API security guidance](https://developers.google.com/maps/api-security-best-practices).
+4. Open **Settings → Map Integration**, paste the key and choose **Save key → Test connection**. The preview requests a map of Kuala Lumpur, without using phone GPS. A map load can incur charges. The preview, Map page and trip replay reuse one map in the current page session. Additional services may be billed separately.
+5. On **Map** or a trip replay, choose **Share this view with Google Maps**. Choose **Use offline plot** to return to the local view. GPS, route recording and the demo illustration work without a key.
+
+The key stays in this browser’s local storage for the site origin and is sent to Google when loading Maps. Anyone with browser or same-origin script access can read it. Never commit it, put it in a Vite variable or use a server credential. **Remove** clears the saved key. After replacing a loaded key or correcting a rejected one, finish recording and reload before testing again. Reloading also unloads an already initialised SDK. Revocation is managed in Google Cloud. If the map fails, check billing, API permissions, the allowed origin, network access and quota.
 
 **Backup** is opt-in. Build with `VITE_ARCHIVE=true`, set the server token and run `npm run server`. Use a same-origin HTTPS reverse proxy with WebSocket support for remote access. Each upload replaces the single encrypted archive. Downloads produce JSON.
 

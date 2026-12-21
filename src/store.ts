@@ -1,3 +1,4 @@
+import { readKey, removeKey } from "./mapsClient.ts"
 import { BleElm } from "./ble.ts"
 import {
   type Prices,
@@ -188,6 +189,7 @@ export async function erase() {
   if (s.draft) throw Error("Stop the trip first.")
   await disconnect()
   if (android) await native.purge()
+  if (readKey()) removeKey()
   const tx = (await database).transaction(
     ["points", "trips", "state"],
     "readwrite",

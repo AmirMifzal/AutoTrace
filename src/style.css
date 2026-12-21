@@ -2191,3 +2191,30 @@ button.icon,
     display: none;
   }
 }
+
+.google {
+  overflow: hidden;
+  isolation: isolate;
+  position: relative;
+  min-width: 0;
+}
+.google.previewMap {
+  height: 230px;
+}
+.mapLoading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--panel);
+  z-index: 1;
+}
+.mapSettings .tools button {
+  padding-inline: 12px;
+}
+.mapSettings label input {
+  width: 100%;
+}
+.mapStage {
+  grid-template-columns: minmax(0, 1fr);
+}

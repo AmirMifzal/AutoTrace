@@ -14,17 +14,23 @@ import {
   analyze,
   type Fix,
 } from "./model"
-import { act, current, gps, isDemo, tell, useStore } from "./store"
-const key = import.meta.env.VITE_GOOGLE_MAPS_KEY
-const colours = ["#3695ff", "#19d7aa", "#fbc449", "#fb625a"]
-const scale = { speed: 120, rpm: 5000, temp: 112, load: 100, eff: 16 }
-type Scale = keyof typeof scale
-const shade = (p: Point, k: Scale) => {
-  const v = p[k] ?? (k === "speed" ? p.gps : undefined)
-  return v == null
-    ? "#8994a8"
-    : colours[Math.min(3, Math.max(0, Math.floor((4 * v) / scale[k])))]
-}
+import { act, current, gps, isDemo, useStore } from "./store"
+import { useNav } from "./ui"
+import {
+  mapKeyChanged,
+  attachMap,
+  readKey,
+  overview,
+  needsReload,
+} from "./mapsClient"
+import {
+  shade,
+  scale,
+  colours,
+  position,
+  routeSegments,
+  type Scale,
+} from "./mapRoute"
 type XY = [number, number]
 function project(fix: Fix[], demo: boolean) {
   let minX = Infinity,
@@ -287,27 +293,8 @@ export function Plot({
     </div>
   )
 }
-let loading: Promise<void> | undefined
-function googleApi() {
-  if (!loading)
-    loading = new Promise<void>((res, rej) => {
-      const el = document.createElement("script")
-      Object.assign(window, {
-        gm_authFailure: () =>
-          tell("Maps authorization failed. Check API key restrictions."),
-      })
-      el.src =
-        "https://maps.googleapis.com/maps/api/js?key=" +
-        encodeURIComponent(key) +
-        "&v=weekly"
-      el.onload = () => res()
-      el.onerror = () =>
-        rej(Error("Google Maps unavailable. Check your network."))
-      document.head.append(el)
-    })
-  return loading
-}
 function GoogleView({
+  fail,
   points,
   p,
   events,
@@ -317,6 +304,7 @@ function GoogleView({
   points: Point[]
   p: Point
   events: { index: number; label: string }[]
+  fail: (message: string) => void
   jump: (i: number) => void
   k: Scale
 }) {
@@ -327,96 +315,148 @@ function GoogleView({
     [traffic, toggle] = useState(false),
     [sat, view] = useState(false),
     [places, nearby] = useState<google.maps.places.Place[]>([])
-  const plan = useRef<google.maps.Polyline[]>([]),
-    follow = useRef(true)
+  const plan = useRef<google.maps.Polyline[]>([])
+  const follow = useRef(true),
+    cursor = useRef<google.maps.Marker | null>(null)
+  const onJump = useRef(jump)
+  onJump.current = jump
   useEffect(() => {
-    googleApi()
-      .then(() => {
-        if (ref.current)
-          set(
-            new google.maps.Map(ref.current, {
-              center: { lat: 3.14, lng: 101.7 },
-              zoom: 14,
-              fullscreenControl: false,
-              mapTypeControl: false,
-              streetViewControl: false,
-            }),
-          )
-      })
-      .catch(tell)
-  }, [])
+    const detach = attachMap(
+      ref.current!,
+      (instance) => {
+        instance.setOptions({
+          center: overview,
+          zoom: 12,
+          mapTypeId: "roadmap",
+        })
+        set(instance)
+      },
+      fail,
+    )
+    return () => {
+      detach()
+      plan.current.forEach((line) => line.setMap(null))
+    }
+  }, [fail])
   useEffect(() => {
     if (!map) return
     map.setMapTypeId(sat ? "satellite" : "roadmap")
+    if (!traffic) return
     const layer = new google.maps.TrafficLayer()
-    layer.setMap(traffic ? map : null)
+    layer.setMap(map)
     return () => layer.setMap(null)
   }, [map, sat, traffic])
   useEffect(() => {
     if (!map) return
     const draw: (google.maps.Polyline | google.maps.Marker)[] = []
-    const bounds = new google.maps.LatLngBounds()
-    let last: Fix | undefined,
-      line: google.maps.Polyline | undefined,
-      c = ""
-    for (const row of points) {
-      if (!located(row)) {
-        last = undefined
-        line = undefined
-        continue
-      }
-      bounds.extend(row)
-      if (last) {
-        if (!line || shade(row, k) !== c) {
-          c = shade(row, k)
-          line = new google.maps.Polyline({
+    const clear = () =>
+      draw.forEach((o) => {
+        google.maps.event.clearInstanceListeners(o)
+        o.setMap(null)
+      })
+    try {
+      for (const segment of routeSegments(points, k))
+        draw.push(
+          new google.maps.Polyline({
             map,
-            path: [last],
-            strokeColor: c,
+            path: segment.path,
+            strokeColor: segment.color,
             strokeWeight: 6,
-          })
-          draw.push(line)
+          }),
+        )
+      if (follow.current) {
+        const bounds = new google.maps.LatLngBounds()
+        for (const row of points) if (located(row)) bounds.extend(position(row))
+        if (!bounds.isEmpty()) {
+          if (bounds.getNorthEast().equals(bounds.getSouthWest()))
+            map.setOptions({ center: bounds.getCenter(), zoom: 16 })
+          else
+            map.fitBounds(bounds, { top: 84, left: 36, right: 36, bottom: 40 })
+          follow.current = false
         }
-        line.getPath().push(new google.maps.LatLng(row.lat, row.lng))
       }
-      last = row
-    }
-    if (!bounds.isEmpty() && points.length > 1 && follow.current) {
-      map.fitBounds(bounds, { top: 80, left: 28, right: 28, bottom: 36 })
-      follow.current = false
-    }
-    for (const e of events) {
-      const pos = points[e.index]
-      if (located(pos)) {
-        const m = new google.maps.Marker({ map, position: pos, title: e.label })
-        m.addListener("click", () => jump(e.index))
+      for (const e of events) {
+        const row = points[e.index]
+        if (!located(row)) continue
+        const m = new google.maps.Marker({
+          map,
+          position: position(row),
+          title: e.label + " · " + time(row.t),
+        })
+        m.addListener("click", () => onJump.current(e.index))
         draw.push(m)
       }
+    } catch {
+      fail("Google Maps could not draw this route. Showing the local plot.")
     }
-    return () => draw.forEach((o) => o.setMap(null))
-  }, [map, points.length, points.at(-1)?.t, k])
+    return clear
+  }, [map, points, points.length, k, events, fail])
   useEffect(() => {
-    if (!map || !located(p)) return
-    const m = new google.maps.Marker({
-      map,
-      position: p,
-      icon: {
-        path:
-          p.heading == null
-            ? google.maps.SymbolPath.CIRCLE
-            : google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
-        rotation: p.heading ?? 0,
-        scale: 6,
-        strokeColor: "white",
-        strokeWeight: 2,
-        fillColor: "#2684ff",
-        fillOpacity: 1,
-      },
-    })
-    if (follow.current || !map.getBounds()?.contains(p)) map.panTo(p)
-    return () => m.setMap(null)
-  }, [map, p])
+    if (!map) return
+    try {
+      const marker = new google.maps.Marker({ clickable: false, zIndex: 1000 })
+      cursor.current = marker
+      return () => {
+        marker.setMap(null)
+        cursor.current = null
+      }
+    } catch {
+      fail(
+        "Google Maps could not create the position marker. Showing the local plot.",
+      )
+    }
+  }, [map, fail])
+  useEffect(() => {
+    if (!map || !cursor.current) return
+    try {
+      if (!located(p)) {
+        cursor.current.setMap(null)
+        return
+      }
+      const pos = position(p)
+      cursor.current.setOptions({
+        map,
+        position: pos,
+        icon: {
+          path:
+            p.heading == null
+              ? google.maps.SymbolPath.CIRCLE
+              : google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
+          rotation: p.heading ?? 0,
+          scale: 6,
+          strokeColor: "white",
+          strokeWeight: 2,
+          fillColor: "#2684ff",
+          fillOpacity: 1,
+        },
+      })
+      const bounds = map.getBounds()
+      if (bounds && !bounds.contains(pos) && !plan.current.length)
+        map.panTo(pos)
+    } catch {
+      fail("Google Maps could not update the position. Showing the local plot.")
+    }
+  }, [map, p.lat, p.lng, p.heading, fail])
   async function search(type: string) {
+    if (!located(p)) {
+      note("Select a point with a location first.")
+      return
+    }
+    if (type === "route" && !dest.trim()) {
+      note("Enter your destination.")
+      return
+    }
+    note("Searching…")
+    nearby([])
+    try {
+      await lookup(type)
+    } catch {
+      note(
+        "Google Maps request failed. Check your connection, search and enabled APIs.",
+      )
+    }
+  }
+  async function lookup(type: string) {
     if (!map || !located(p))
       throw Error("Select a point with a location first.")
     const origin = { lat: p.lat, lng: p.lng }
@@ -434,6 +474,7 @@ function GoogleView({
         routingPreference: "TRAFFIC_AWARE",
         fields: ["path", "distanceMeters", "durationMillis", "viewport"],
       })
+      if (!ref.current) return
       const r = routes?.[0]
       if (!r) throw Error("No driving route available.")
       plan.current.forEach((l) => l.setMap(null))
@@ -460,54 +501,63 @@ function GoogleView({
   return (
     <>
       <div ref={ref} className="google" />
-      <div className="tools">
-        <button aria-pressed={sat} onClick={() => view(!sat)}>
-          <Layers />
-          Satellite
-        </button>
-        <button aria-pressed={traffic} onClick={() => toggle(!traffic)}>
-          <TrafficCone />
-          Traffic
-        </button>
-        {Object.entries({
-          road: "Current road",
-          gas_station: "Petrol",
-          car_repair: "Workshops",
-          parking: "Parking",
-        }).map(([id, name]) => (
-          <button key={id} onClick={() => act(() => search(id))}>
-            {name}
-          </button>
-        ))}
-      </div>
-      <form
-        className="tools"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void act(() => search("route"))
-        }}
-      >
-        <input
-          placeholder="Destination"
-          value={dest}
-          onChange={(e) => to(e.target.value)}
-        />
-        <button className="primary">
-          <Search />
-          Plan route
-        </button>
-      </form>
-      <p>{info}</p>
-      {places.map((a) => (
-        <a
-          key={a.googleMapsURI}
-          href={a.googleMapsURI ?? undefined}
-          target="_blank"
-          rel="noreferrer"
-        >
-          {a.displayName}
-        </a>
-      ))}
+      {!map && (
+        <div className="mapLoading" role="status">
+          Loading Google Maps…
+        </div>
+      )}
+      {map && (
+        <>
+          <div className="tools">
+            <button aria-pressed={sat} onClick={() => view(!sat)}>
+              <Layers />
+              Satellite
+            </button>
+            <button aria-pressed={traffic} onClick={() => toggle(!traffic)}>
+              <TrafficCone />
+              Traffic
+            </button>
+            {Object.entries({
+              road: "Current road",
+              gas_station: "Petrol",
+              car_repair: "Workshops",
+              parking: "Parking",
+            }).map(([id, name]) => (
+              <button key={id} onClick={() => act(() => search(id))}>
+                {name}
+              </button>
+            ))}
+          </div>
+          <form
+            className="tools"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void act(() => search("route"))
+            }}
+          >
+            <input
+              placeholder="Destination"
+              value={dest}
+              onChange={(e) => to(e.target.value)}
+            />
+            <button className="primary">
+              <Search />
+              Plan route
+            </button>
+          </form>
+          {info && <p role="status">{info}</p>}
+          {places.map((a) => (
+            <a
+              key={a.googleMapsURI}
+              href={a.googleMapsURI ?? undefined}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {a.displayName}
+            </a>
+          ))}
+        </>
+      )}
     </>
   )
 }
@@ -520,10 +570,23 @@ export function MapPanel({
   index?: number
   onIndex?: (i: number) => void
 }) {
+  const { go } = useNav()
+  const [error, setError] = useState("")
+  const [configured, configure] = useState(() => !!readKey())
   const s = useStore(),
     [k, colour] = useState<Scale>("speed"),
     [online, open] = useState(false),
     [selected, pick] = useState<number>()
+  useEffect(() => {
+    const update = (event: StorageEvent) => {
+      if (!mapKeyChanged(event)) return
+      configure(!!readKey())
+      open(false)
+      setError("")
+    }
+    window.addEventListener("storage", update)
+    return () => window.removeEventListener("storage", update)
+  }, [])
   const points = trip?.points ?? s.recent,
     at = index ?? selected ?? points.length - 1,
     recorded =
@@ -533,7 +596,7 @@ export function MapPanel({
     () => (trip ? analyze(trip, s.options.limits) : undefined),
     [trip, s.options.limits],
   )
-  const events = report?.events ?? []
+  const events = useMemo(() => report?.events ?? [], [report])
   const jump = (i: number) => {
     pick(i)
     onIndex?.(i)
@@ -581,8 +644,8 @@ export function MapPanel({
             ))}
           </select>
         </div>
-        {online ? (
-          <GoogleView {...{ points, p, k, events, jump }} />
+        {online && !error ? (
+          <GoogleView fail={setError} {...{ points, p, k, events, jump }} />
         ) : (
           <Plot
             {...{ points, at: recorded || p.t ? at : -1, k, events, jump }}
@@ -629,15 +692,48 @@ export function MapPanel({
           </small>
         </div>
       )}
-      {key ? (
-        <button onClick={() => open(!online)}>
-          {online ? "Use offline plot" : "Share this view with Google Maps"}
-        </button>
-      ) : (
-        <small>
-          Google Maps, traffic, places and routing require a configured API key.
+      {error && (
+        <small className="amber" role="alert">
+          {error}
         </small>
       )}
+      <div className="tools">
+        {configured && !needsReload() ? (
+          <button
+            onClick={() => {
+              open(!online || !!error)
+              setError("")
+            }}
+          >
+            {error
+              ? "Retry Google Maps"
+              : online
+                ? "Use offline plot"
+                : "Share this view with Google Maps"}
+          </button>
+        ) : (
+          <small>
+            {configured
+              ? "Reload or update the key in Settings."
+              : "Local map · Add a browser key to enable Google Maps."}
+          </small>
+        )}
+        {(!configured || error || needsReload()) && (
+          <button
+            className="link"
+            onClick={() => {
+              go("Settings")
+              requestAnimationFrame(() =>
+                document
+                  .getElementById("map-integration")
+                  ?.scrollIntoView({ block: "start" }),
+              )
+            }}
+          >
+            Map Integration settings
+          </button>
+        )}
+      </div>
       {!!events.length && (
         <div className="events">
           {events.map((e) => (
