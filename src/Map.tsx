@@ -719,17 +719,7 @@ export function MapPanel({
           </small>
         )}
         {(!configured || error || needsReload()) && (
-          <button
-            className="link"
-            onClick={() => {
-              go("Settings")
-              requestAnimationFrame(() =>
-                document
-                  .getElementById("map-integration")
-                  ?.scrollIntoView({ block: "start" }),
-              )
-            }}
-          >
+          <button className="link" onClick={() => go("Settings")}>
             Map Integration settings
           </button>
         )}

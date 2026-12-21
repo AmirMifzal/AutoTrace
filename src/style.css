@@ -2209,10 +2209,24 @@ button.icon,
   background: var(--panel);
   z-index: 1;
 }
-.mapSettings .tools button {
-  padding-inline: 12px;
+.mapKeyState {
+  background: var(--soft);
+  border-radius: 20px;
+  font-weight: 600;
+  padding: 4px 10px;
+}
+.mapSettings .mapActions button {
+  flex: 1 0 auto;
+  padding-inline: 10px;
+}
+.mapSettings label {
+  display: grid;
+  gap: 6px;
+  font-weight: 550;
 }
 .mapSettings label input {
+  font-weight: 400;
+  font-size: 16px;
   width: 100%;
 }
 .mapStage {

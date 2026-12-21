@@ -477,7 +477,9 @@ function App() {
   const [dismissed, dismiss] = useState(""),
     [drive, focus] = useState("")
   const s = useStore(),
-    [page, set] = useState<Page>("Home"),
+    [page, set] = useState<Page>(() =>
+      location.pathname.endsWith("/settings.html") ? "Settings" : "Home",
+    ),
     [dialog, show] = useState<Dialog>(),
     [collapsed, toggle] = useState(false),
     [id, detail] = useState<string>(),
@@ -501,6 +503,8 @@ function App() {
       focus(s.draft.id)
   }, [s.draft])
   const go = useCallback((p: Page, t?: Trip) => {
+    if (p !== "Settings" && location.pathname.endsWith("/settings.html"))
+      history.replaceState(null, "", "./")
     set(p)
     detail(t?.id)
     show(undefined)
@@ -728,5 +732,5 @@ if (
   !(location.hostname === "localhost" && !location.port)
 )
   navigator.serviceWorker
-    .register("/sw.js")
+    .register("/sw.js", { updateViaCache: "none" })
     .catch(() => tell("Offline cache unavailable."))

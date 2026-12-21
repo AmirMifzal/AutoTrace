@@ -149,7 +149,7 @@ Open the localhost URL printed by Vite. Use HTTPS on a phone. On Windows, use `n
 
 **Android build** requires JDK 21, Android Studio and SDK platform 37. Minimum API is 26. Run on a physical phone to verify Bluetooth and recording with the screen locked. No APK is bundled.
 
-**Hosting** uses `main` for source and `gh-pages` for the static build. The default build assumes the domain root. For a project subpath, prefix the generated asset URLs, manifest start URL, icons, service worker registration and cache paths with `/AutoTrace/` before publishing. GitHub Pages does not run the optional Node server.
+**Hosting** uses `main` for source and `gh-pages` for the static build. The default build assumes the domain root. For a project subpath, prefix the generated asset URLs in both `index.html` and `settings.html`, manifest start URL, icons, service worker registration and cache paths with `/AutoTrace/` before publishing. GitHub Pages does not run the optional Node server.
 
 <a id="obd"></a>
 ## 🔌 OBD-II Connection Guide
@@ -185,7 +185,7 @@ Copy [`.env.example`](.env.example) to `.env.local` for web settings. Restart Vi
 1. In [Google Cloud Console](https://console.cloud.google.com/google/maps-apis/overview), enable billing and **Maps JavaScript API**. Enable **Routes API** for directions, **Places API (New)** for nearby searches and **Geocoding API** for road names only if needed.
 2. Create a dedicated browser API key. Under **Application restrictions → Websites**, allow `https://amirmifzal.github.io/*` for the hosted app, or your own HTTPS origin. Browsers may omit paths from cross-origin referrers. This rule covers the entire GitHub Pages origin, including other projects on that host. For development, use a separate key restricted to the exact local origin and port, such as `http://localhost:5173/*`.
 3. Under **API restrictions**, allow only the APIs enabled above. Set quotas and billing alerts. See [Google’s API security guidance](https://developers.google.com/maps/api-security-best-practices).
-4. Open **Settings → Map Integration**, paste the key and choose **Save key → Test connection**. The preview requests a map of Kuala Lumpur, without using phone GPS. A map load can incur charges. The preview, Map page and trip replay reuse one map in the current page session. Additional services may be billed separately.
+4. Open [Settings → Map Integration](https://amirmifzal.github.io/AutoTrace/settings.html) (under **More** on mobile), paste the key and choose **Save key → Test connection**. The preview requests a map of Kuala Lumpur, without using phone GPS. A map load can incur charges. The preview, Map page and trip replay reuse one map in the current page session. Additional services may be billed separately.
 5. On **Map** or a trip replay, choose **Share this view with Google Maps**. Choose **Use offline plot** to return to the local view. GPS, route recording and the demo illustration work without a key.
 
 The key stays in this browser’s local storage for the site origin and is sent to Google when loading Maps. Anyone with browser or same-origin script access can read it. Never commit it, put it in a Vite variable or use a server credential. **Remove** clears the saved key. After replacing a loaded key or correcting a rejected one, finish recording and reload before testing again. Reloading also unloads an already initialised SDK. Revocation is managed in Google Cloud. If the map fails, check billing, API permissions, the allowed origin, network access and quota.

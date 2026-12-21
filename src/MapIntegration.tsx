@@ -75,13 +75,13 @@ export function MapIntegration() {
           <MapPin />
           Map Integration
         </h2>
-        <small className={configured ? "green" : ""}>
-          {configured ? "Key saved" : "Optional"}
+        <small className={"mapKeyState" + (configured ? " green" : "")}>
+          {configured ? "Key saved" : "No key"}
         </small>
       </div>
       <small>
-        Use a website-restricted Google Maps browser key. Stored locally on this
-        origin. Anyone with access to this browser can read it.
+        Add Google Maps to live tracking and trip replay. GPS recording works
+        without a key.
       </small>
       <form
         className="stack"
@@ -112,7 +112,7 @@ export function MapIntegration() {
             }}
           />
         </label>
-        <div className="tools">
+        <div className="tools mapActions">
           <button className="primary" disabled={!input.trim()}>
             <Save />
             Save key
@@ -134,14 +134,12 @@ export function MapIntegration() {
             <Radio />
             {testing ? "Close preview" : "Test connection"}
           </button>
-          <button
-            type="button"
-            disabled={!configured}
-            onClick={() => update(true)}
-          >
-            <Trash2 />
-            Remove
-          </button>
+          {configured && (
+            <button type="button" onClick={() => update(true)}>
+              <Trash2 />
+              Remove
+            </button>
+          )}
         </div>
       </form>
       {message && (
@@ -167,9 +165,15 @@ export function MapIntegration() {
       )}
       {testing && <div className="google previewMap" ref={preview} />}
       <small>
-        Testing opens a map of Kuala Lumpur and can incur a map load. GPS
-        recording works without a key. Open a trip or Map and choose “Share this
-        view with Google Maps” to send that view to Google.
+        Use a website-restricted key. Anyone with access to this browser can
+        read it. Testing loads a map of Kuala Lumpur and may incur charges.{" "}
+        <a
+          href="https://github.com/AmirMifzal/AutoTrace#google-maps-setup"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Setup guide
+        </a>
       </small>
     </section>
   )

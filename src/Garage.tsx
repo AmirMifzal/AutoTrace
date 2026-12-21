@@ -380,6 +380,7 @@ export function Settings() {
     o = s.options
   return (
     <div className="stack settingsLayout">
+      <MapIntegration />
       <section className="card panel stack">
         <h2>
           <ShieldCheck /> Connectivity & permissions
@@ -390,7 +391,6 @@ export function Settings() {
         </small>
         <Connections />
       </section>
-      <MapIntegration />
       <section className="card panel stack">
         <h2>
           <Settings2 />
