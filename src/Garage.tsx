@@ -405,11 +405,20 @@ export function Settings() {
             {label}
             <input
               type="checkbox"
-              checked={o[k]}
-              onChange={() => configure({ [k]: !o[k] })}
+              checked={k === "auto" ? o.auto && o.autoEco != null : o[k]}
+              onChange={() =>
+                k === "auto" && (!o.auto || o.autoEco == null)
+                  ? show("Automatic recording")
+                  : configure({ [k]: !o[k] })
+              }
             />
           </label>
         ))}
+        {o.auto && o.autoEco != null && (
+          <button onClick={() => show("Automatic recording")}>
+            Automatic mode · {o.autoEco ? "Eco" : "Standard"}
+          </button>
+        )}
         <small>
           Automatic recording starts after 5 seconds at 10 km/h or faster and
           stops after 3 minutes below 2 km/h. Keep the app open while waiting
@@ -491,6 +500,8 @@ export function due(e: Entry, v: Vehicle) {
 }
 export function useAlerts() {
   const s = useStore()
+  // Live warnings are still evaluated by the sampler during Eco trips.
+  if (s.draft?.eco && !s.restored) return []
   return [
     ...warnings(current(), s.options.limits),
     ...s.entries

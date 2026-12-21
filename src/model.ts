@@ -95,6 +95,7 @@ export const settings = {
   price: undefined as number | undefined,
   light: false,
   auto: false,
+  autoEco: undefined as boolean | undefined,
   alerts: true,
   widgets: ["speed", "rpm", "temp", "fuel"] as Key[],
   limits,

@@ -2004,3 +2004,190 @@ button.icon,
     flex: 1;
   }
 }
+
+/* Recording status and power choices */
+.batteryNote {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.batteryNote svg {
+  color: var(--amber);
+}
+.batteryNote p {
+  color: var(--ink);
+}
+.modeChoices {
+  display: grid;
+  gap: 8px;
+}
+.modeChoices button {
+  display: grid;
+  grid-template-columns: auto 1fr 20px;
+  gap: 12px;
+  padding: 14px;
+  text-align: left;
+}
+.modeChoices button[aria-pressed="true"] svg {
+  color: var(--blue);
+}
+.modeChoices small {
+  margin-top: 4px;
+}
+.recordingBar,
+.wakeWarning {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.recordingBar {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.recordingBar .tools {
+  gap: 4px 18px;
+  flex: 1;
+}
+.recordingBar .rec,
+.recordingBar small {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.recordingBar .rec {
+  color: var(--green);
+}
+.recordingBar svg.lucide {
+  width: 17px;
+  height: 17px;
+}
+.recordingBar button[role="switch"] {
+  padding: 9px 12px;
+  min-height: 44px;
+}
+.recordingBar button[aria-checked="true"] {
+  color: var(--green);
+  border-color: #218765;
+  background: #09271f;
+}
+.recordingBar .ecoHint,
+.wakeWarning {
+  width: 100%;
+}
+.wakeWarning small {
+  flex: 1;
+}
+.wakeWarning button {
+  color: var(--blue);
+}
+.drive .recordingBar {
+  margin: 0;
+}
+.drive {
+  padding: max(18px, env(safe-area-inset-top)) 6vw
+    max(22px, env(safe-area-inset-bottom));
+}
+.eco,
+.ecoDrive {
+  color-scheme: dark;
+  --bg: #000;
+  --panel: #000;
+  --soft: #101317;
+  --side: #000;
+  --ink: #e6edf6;
+  --muted: #a2afbf;
+  --line: #262d36;
+  --green: #42d8a8;
+  --amber: #ffbf72;
+  --blue: #75b1ff;
+  background: #000;
+  color: var(--ink);
+}
+.eco *,
+.eco *::after,
+.eco *::before {
+  transition: none !important;
+  animation: none !important;
+  box-shadow: none !important;
+}
+.eco .loading {
+  display: none;
+}
+.ecoDrive > .stop {
+  background: #20090b;
+  border-color: #963541;
+  color: #ffb0b5;
+}
+.ecoDrive .recordingBar {
+  padding: 6px 0 14px;
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+.ecoDrive .facts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ecoDrive .facts strong {
+  font-size: clamp(18px, 4.8vw, 26px);
+}
+.ecoDrive .driveSpeed {
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(66px, min(25vw, 16dvh), 155px);
+}
+.ecoDrive .facts > div {
+  text-align: center;
+}
+.eco .overlay {
+  backdrop-filter: none;
+}
+.ecoDrive > .row {
+  font-size: 16px;
+  color: var(--muted);
+}
+@media (max-height: 530px) and (orientation: landscape) {
+  .drive {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-content: center;
+    justify-items: center;
+    gap: 7px 20px;
+    padding: 8px 5vw;
+  }
+  .drive > .recordingBar {
+    grid-column: 1/-1;
+    width: 100%;
+  }
+  .drive > .row {
+    margin: 0;
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .drive > .driveSpeed {
+    grid-column: 1;
+    grid-row: 3;
+    font-size: 56px;
+  }
+  .drive > .facts {
+    grid-column: 2;
+    grid-row: 2/4;
+    grid-template-columns: 1fr 1fr;
+  }
+  .drive > .facts > div {
+    padding: 4px;
+  }
+  .drive.stack > button {
+    min-height: 44px;
+    margin: 0;
+  }
+  .ecoDrive > .stop {
+    grid-column: 1/-1;
+    max-width: 340px;
+  }
+  .ecoDrive .ecoHint {
+    display: none;
+  }
+}

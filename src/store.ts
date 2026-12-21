@@ -73,7 +73,7 @@ type State = Saved & {
   priceError?: string
   loaded: boolean
   trips: Trip[]
-  draft?: Trip
+  draft?: Trip & { eco?: boolean }
   recent: Point[]
   gps: boolean
   status: string
@@ -334,6 +334,7 @@ export async function scan() {
 }
 let retryAt = 0
 export async function refreshPrices(force = false) {
+  if (s.draft?.eco && !s.restored) return
   const day = malaysiaDay()
   if (
     s.refreshing ||
@@ -394,16 +395,32 @@ export async function refreshPrices(force = false) {
     patch({ refreshing: false })
   }
 }
-export async function start() {
+export async function toggleEco() {
+  const d = s.draft
+  if (!d || closing || s.restored) return
+  const eco = !d.eco
+  const db = await database
+  const tx = db.transaction("state", "readwrite")
+  const draft = await tx.store.get("draft")
+  if (draft?.id !== d.id) throw Error("Trip no longer active")
+  await tx.store.put({ ...draft, eco }, "draft")
+  await tx.done
+  if (s.draft?.id !== d.id || closing) return
+  patch({ draft: { ...s.draft, eco } })
+  if (!eco) void refreshPrices()
+}
+
+export async function start(eco = true) {
   if (s.draft || closing) return
   if (!isDemo() && !s.gps && s.status !== "Connected")
     throw Error("Enable GPS or connect your vehicle first.")
   if (navigator.storage?.persist)
     void navigator.storage.persist().catch(() => {})
-  void refreshPrices()
+  if (!eco) void refreshPrices()
   const selected = car().pricing ?? { grade: defaultGrade(car().fuel) }
   const d = {
     ...createTrip(s.current, undefined),
+    eco,
     ...quote(selected, s.prices),
   }
   const db = await database
@@ -438,10 +455,12 @@ async function append(points: Point[]) {
     await tx.done
     if (s.draft?.id !== d.id) return
     d.points.push(...points)
-    patch({ draft: { ...s.draft, end: p.t } })
   }
   const prev = warnings(current(), s.options.limits)
-  patch({ recent: [...s.recent, ...points].slice(-90) })
+  patch({
+    ...(d && s.draft && { draft: { ...s.draft, end: p.t } }),
+    recent: [...s.recent, ...points].slice(-90),
+  })
   if (s.options.alerts) {
     const warn = warnings(p, s.options.limits).filter((t) => !prev.includes(t))
     if (warn.length) tell(warn.join(" · "))
@@ -451,7 +470,8 @@ async function append(points: Point[]) {
   if (v != null && v >= 10) {
     moving ||= p.t
     stationary = 0
-    if (!s.draft && p.t - moving >= 5000) void act(start)
+    if (!s.draft && s.options.autoEco != null && p.t - moving >= 5000)
+      void act(() => start(s.options.autoEco))
   } else if (v != null && v < 2) {
     stationary ||= p.t
     moving = 0
@@ -523,8 +543,9 @@ export async function stop() {
       await native.record({ id: "" })
       await readNative()
     }
+    const { eco, ...recorded } = s.draft
     const t = finish({
-      ...s.draft,
+      ...recorded,
       end: s.restored || wasRecovered ? s.draft.end : Date.now(),
     })
     const report = analyze(t, s.options.limits)
@@ -563,6 +584,7 @@ export async function stop() {
       trips: [t, ...s.trips],
       restored: false,
     })
+    if (eco) void refreshPrices()
     tell("Trip saved · " + numKm(report.km))
     stationary = moving = 0
     return t
@@ -576,7 +598,7 @@ function numKm(v?: number) {
 export async function boot() {
   const db = await database
   const profile: Saved | undefined = await db.get("state", "profile")
-  const draft: Trip | undefined = await db.get("state", "draft")
+  const draft: State["draft"] = await db.get("state", "draft")
   if (draft) {
     draft.points = await db.getAll("points")
     draft.end = draft.points.at(-1)?.t ?? draft.start

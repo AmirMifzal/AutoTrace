@@ -526,7 +526,8 @@ export function MapPanel({
     [selected, pick] = useState<number>()
   const points = trip?.points ?? s.recent,
     at = index ?? selected ?? points.length - 1,
-    recorded = !!onIndex || selected != null || (!s.draft && !!trip),
+    recorded =
+      !!onIndex || selected != null || s.restored || (!s.draft && !!trip),
     p = recorded ? (points[at] ?? { t: 0 }) : current()
   const report = useMemo(
     () => (trip ? analyze(trip, s.options.limits) : undefined),
@@ -544,11 +545,13 @@ export function MapPanel({
           <MapPin />
           {onIndex
             ? "Journey replay"
-            : s.draft
-              ? "Recording"
-              : isDemo()
-                ? "Demo journey"
-                : "Vehicle location"}
+            : s.restored
+              ? "Recovered journey"
+              : s.draft
+                ? "Recording"
+                : isDemo()
+                  ? "Demo journey"
+                  : "Vehicle location"}
         </h2>
         {report && (
           <div className="tools">

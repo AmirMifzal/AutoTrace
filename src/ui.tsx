@@ -33,6 +33,7 @@ export type Dialog =
   | "Notifications"
   | "Data source"
   | "More"
+  | "Automatic recording"
   | "Start trip"
   | "Stop trip"
   | "Delete data"

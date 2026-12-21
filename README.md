@@ -122,6 +122,12 @@ server.mjs                        Optional single-owner archive server
 
 **On Android** open [AutoTrace](https://amirmifzal.github.io/AutoTrace/) directly in Chrome. Choose **⋮ → Add to Home screen → Install** if offered. Open it once online to cache the app shell. Keep the browser visible and screen awake while recording.
 
+**Recording power modes.** Choose **Start trip → Eco Recording** (default) or **Standard Recording**, then **Start Recording**. Both request a [screen wake lock](https://developer.mozilla.org/en-US/docs/Web/API/Screen_Wake_Lock_API) and keep the same sensor sampling cadence. Eco shows essential readings on black, suspends map and chart rendering and defers automatic price checks. Switch Eco on or off during a trip without splitting the recording. For automatic starts, confirm the mode in **Settings → Automatic trips when connected** before driving, including after upgrading from an earlier version.
+
+The lock is a request to keep the display awake. It cannot override a manual screen lock, battery policy or browser suspension. If the request fails, recording continues while the page runs. Return to the visible app to request the lock again, or tap **Retry** when available.
+
+**Phone check while parked.** Set a short display timeout, start a demo trip and leave the visible app untouched beyond that timeout. Check for **Wake lock · Active**, switch modes and try battery saver. Return from another app and check the lock status. Stop and save, verify the timeline and check that normal screen timeout resumes. Repeat with the real adapter and GPS for hardware validation. Restore the original phone settings afterwards.
+
 **For development**, use Node.js 24.12+ or 26 with npm.
 
 ```sh

@@ -43,7 +43,6 @@ import {
   current,
   erase,
   isDemo,
-  start,
   stop,
   tell,
   useStore,
@@ -69,6 +68,7 @@ import {
 } from "./Garage"
 import { Diagnostics, Records } from "./Records"
 
+import { RecordingBar, RecordingPrompt, useScreenLock } from "./Recording"
 import { speedCheck } from "./model"
 function Home({ last }: { last?: Trip }) {
   const s = useStore(),
@@ -138,7 +138,7 @@ function Home({ last }: { last?: Trip }) {
               {active ? (
                 <>
                   <Square fill="currentColor" />
-                  Stop trip
+                  {s.restored ? "Save trip" : "Stop trip"}
                 </>
               ) : (
                 <>
@@ -161,7 +161,8 @@ function Home({ last }: { last?: Trip }) {
       {active && t && r && (
         <div className="card strip row wrap">
           <b className="green">
-            Recording {demo ? "demo" : ""} · {duration(r.seconds)}
+            {s.restored ? "Paused" : demo ? "Recording demo" : "Recording"} ·{" "}
+            {duration(r.seconds)}
           </b>
           <span>{num(r.km, 2)} km</span>
           <span>Est. {num(r.litres, 2)} L</span>
@@ -218,7 +219,13 @@ function Home({ last }: { last?: Trip }) {
             <button className="tripPreview" onClick={link}>
               <Plot points={t.points} demo={demo} mini />
               <div className="tripInfo">
-                <b>{active ? "Recording journey" : t.from + " – " + t.to}</b>
+                <b>
+                  {active
+                    ? s.restored
+                      ? "Recovered journey"
+                      : "Recording journey"
+                    : t.from + " – " + t.to}
+                </b>
                 <div>
                   <span>
                     <Route />
@@ -299,59 +306,22 @@ function DialogBody({ d }: { d: Dialog }) {
       </>
     )
   if (d === "Connect vehicle") return <Connections />
+  if (d === "Automatic recording") return <RecordingPrompt automatic />
   if (d === "Start trip")
-    return (
-      <>
-        {isDemo() ? (
-          <>
-            <p>
-              This drive will use simulated readings and be saved only to the
-              demo vehicle.
-            </p>
-            <button
-              className="primary"
-              onClick={() =>
-                act(async () => {
-                  await start()
-                  show()
-                })
-              }
-            >
-              Start demo trip
-            </button>
-            <button onClick={() => show("Vehicles")}>Use my vehicle</button>
-          </>
-        ) : !s.gps && s.status !== "Connected" ? (
-          <Connections />
-        ) : (
-          <>
-            <p>
-              Record{" "}
-              {s.gps
-                ? "location and available telemetry"
-                : "telemetry without location"}{" "}
-              on this device. In a browser keep this page visible. Set up before
-              driving.
-            </p>
-            <button
-              className="primary"
-              onClick={() =>
-                act(async () => {
-                  await start()
-                  show()
-                })
-              }
-            >
-              Start recording
-            </button>
-          </>
-        )}
-      </>
+    return !isDemo() && !s.gps && s.status !== "Connected" ? (
+      <Connections />
+    ) : (
+      <RecordingPrompt />
     )
   if (d === "Stop trip")
     return (
       <>
-        <p>End the recording and save it to {car().name}?</p>
+        <p>
+          {s.restored
+            ? "Save this recovered journey to"
+            : "End the recording and save it to"}{" "}
+          {car().name}?
+        </p>
         <button
           className="primary"
           onClick={() =>
@@ -361,9 +331,11 @@ function DialogBody({ d }: { d: Dialog }) {
             })
           }
         >
-          Stop and save trip
+          {s.restored ? "Save recovered trip" : "Stop and save trip"}
         </button>
-        <button onClick={() => show()}>Keep recording</button>
+        <button onClick={() => show()}>
+          {s.restored ? "Cancel" : "Keep recording"}
+        </button>
       </>
     )
   if (d === "Notifications")
@@ -453,17 +425,32 @@ function DialogBody({ d }: { d: Dialog }) {
   )
 }
 const all = Object.keys(pages) as Page[]
-function Drive({ trip, onExit }: { trip: Trip; onExit: () => void }) {
+function Drive({
+  trip,
+  onExit,
+  lock,
+  eco,
+}: {
+  trip: Trip
+  onExit: () => void
+  lock: ReturnType<typeof useScreenLock>
+  eco: boolean
+}) {
   const { show } = useNav(),
     p = current()
   return (
-    <div className="drive stack">
+    <div className={"drive stack" + (eco ? " ecoDrive" : "")}>
+      <RecordingBar lock={lock} />
       <div className="row">
-        <b className="green">
-          Recording · {duration((trip.end - trip.start) / 1000)}
-        </b>
+        <b>{duration((trip.end - trip.start) / 1000)}</b>
         <span>
-          {p.speed != null ? "OBD-II" : p.gps != null ? "GPS" : "No speed data"}
+          {isDemo()
+            ? "Simulated speed"
+            : p.speed != null
+              ? "OBD-II"
+              : p.gps != null
+                ? "GPS"
+                : "No speed data"}
         </span>
       </div>
       <div className="driveSpeed">
@@ -482,7 +469,7 @@ function Drive({ trip, onExit }: { trip: Trip; onExit: () => void }) {
         <Square />
         Stop trip
       </button>
-      <button onClick={onExit}>Exit driving view</button>
+      {!eco && <button onClick={onExit}>Exit driving view</button>}
     </div>
   )
 }
@@ -495,8 +482,22 @@ function App() {
     [collapsed, toggle] = useState(false),
     [id, detail] = useState<string>(),
     alerts = useAlerts()
+  const active = s.restored ? undefined : s.draft,
+    lock = useScreenLock(active?.id),
+    eco = !!active?.eco
+  const driving =
+    active &&
+    (eco || (!isDemo() && dismissed !== active.id && drive === active.id))
   useEffect(() => {
-    if (!isDemo() && s.draft && (velocity(current()) ?? 0) > 10)
+    if (!s.draft && dialog === "Stop trip") show(undefined)
+    if (
+      active &&
+      (dialog === "Start trip" || (eco && dialog && dialog !== "Stop trip"))
+    )
+      show(undefined)
+  }, [active?.id, s.draft?.id, dialog, eco])
+  useEffect(() => {
+    if (!isDemo() && !eco && s.draft && (velocity(current()) ?? 0) > 10)
       focus(s.draft.id)
   }, [s.draft])
   const go = useCallback((p: Page, t?: Trip) => {
@@ -538,139 +539,166 @@ function App() {
   }
   return (
     <Navigation.Provider value={navigation}>
-      <div className={"shell " + (collapsed ? "collapsed" : "")}>
-        {s.draft &&
-          !demo &&
-          dismissed !== s.draft.id &&
-          drive === s.draft.id && (
-            <Drive trip={s.draft} onExit={() => dismiss(s.draft!.id)} />
-          )}
-        <aside>
-          <button
-            aria-label="AutoTrace home"
-            className="brand"
-            onClick={() => go("Home")}
-          >
-            <img src="/mark.svg" alt="" />
-            <b>AutoTrace</b>
-          </button>
-          <nav>
-            <small>Overview</small>
-            {all.slice(0, 5).map(nav)}
-            <small>Vehicle</small>
-            {[all[5], all[6], all[7]].map(nav)}
-          </nav>
-          <nav className="bottom">
-            {nav("Settings")}
-            <button
-              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              onClick={() => toggle(!collapsed)}
-            >
-              {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
-              <span>Collapse</span>
-            </button>
-          </nav>
-        </aside>
-        <main>
-          <header>
-            <h1>
-              {page === "Home" ? (
-                <>
-                  <img className="mobileMark" src="/mark.svg" alt="AutoTrace" />
-                  Dashboard
-                </>
-              ) : (
-                page
-              )}
-            </h1>
-            <div
-              className={
-                "tools top" + (s.draft && page !== "Home" ? " recording" : "")
-              }
-            >
-              {s.draft && page !== "Home" && (
+      <div
+        className={
+          "shell " + (collapsed ? "collapsed" : "") + (eco ? " eco" : "")
+        }
+      >
+        {driving && active ? (
+          <Drive
+            trip={active}
+            lock={lock}
+            eco={eco}
+            onExit={() => dismiss(active.id)}
+          />
+        ) : (
+          <>
+            <aside>
+              <button
+                aria-label="AutoTrace home"
+                className="brand"
+                onClick={() => go("Home")}
+              >
+                <img src="/mark.svg" alt="" />
+                <b>AutoTrace</b>
+              </button>
+              <nav>
+                <small>Overview</small>
+                {all.slice(0, 5).map(nav)}
+                <small>Vehicle</small>
+                {[all[5], all[6], all[7]].map(nav)}
+              </nav>
+              <nav className="bottom">
+                {nav("Settings")}
                 <button
-                  className="stop compact"
-                  onClick={() => show("Stop trip")}
+                  title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                  onClick={() => toggle(!collapsed)}
                 >
-                  <Square />
-                  Stop
+                  {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+                  <span>Collapse</span>
+                </button>
+              </nav>
+            </aside>
+            <main>
+              <header>
+                <h1>
+                  {page === "Home" ? (
+                    <>
+                      <img
+                        className="mobileMark"
+                        src="/mark.svg"
+                        alt="AutoTrace"
+                      />
+                      Dashboard
+                    </>
+                  ) : (
+                    page
+                  )}
+                </h1>
+                <div
+                  className={
+                    "tools top" +
+                    (active && page !== "Home" ? " recording" : "")
+                  }
+                >
+                  {active && page !== "Home" && (
+                    <button
+                      className="stop compact"
+                      onClick={() => show("Stop trip")}
+                    >
+                      <Square />
+                      Stop
+                    </button>
+                  )}
+                  <button
+                    className={"source " + (demo ? "demo" : "")}
+                    onClick={() =>
+                      show(demo ? "Data source" : "Connect vehicle")
+                    }
+                  >
+                    {demo ? <FlaskConical /> : <Radio />}
+                    {demo
+                      ? "Demo mode"
+                      : s.gps && s.status !== "Connected"
+                        ? "GPS enabled"
+                        : s.status}
+                    <ChevronDown />
+                  </button>
+                  <div className="divider" />
+                  <button
+                    className="icon theme"
+                    aria-label="Switch theme"
+                    onClick={() => configure({ light: !s.options.light })}
+                  >
+                    {s.options.light ? <Moon /> : <Sun />}
+                  </button>
+                  <button
+                    aria-label="Notifications"
+                    className="icon relative"
+                    onClick={() => show("Notifications")}
+                  >
+                    <Bell />
+                    {alerts.length > 0 && <i className="dot" />}
+                  </button>
+                </div>
+              </header>
+              {active && <RecordingBar lock={lock} />}
+              {!s.draft && s.options.auto && s.options.autoEco == null && (
+                <button
+                  className="strip"
+                  onClick={() => show("Automatic recording")}
+                >
+                  Review power settings to resume automatic recording
                 </button>
               )}
+              {s.restored && (
+                <div className="row wrap strip card">
+                  <span>Recovered trip · Recording paused</span>
+                  {page !== "Home" && (
+                    <button onClick={() => show("Stop trip")}>Save trip</button>
+                  )}
+                </div>
+              )}
+              {page === "Home" ? (
+                <Home last={latest} />
+              ) : page === "Map" ? (
+                <MapPanel
+                  key={s.draft?.id ?? s.current}
+                  trip={s.draft ?? (demo ? latest : undefined)}
+                />
+              ) : page === "Trips" || page === "Analytics" ? (
+                <Trips
+                  id={id}
+                  trips={trips}
+                  analytics={page === "Analytics"}
+                  key={page}
+                />
+              ) : page === "Diagnostics" ? (
+                <Diagnostics key={s.current} />
+              ) : page === "Settings" ? (
+                <Settings />
+              ) : page === "Vehicles" ? (
+                <Vehicles garage />
+              ) : (
+                <Records
+                  key={page + s.current}
+                  trips={trips}
+                  fuel={page === "Fuel & costs"}
+                />
+              )}
+            </main>
+            <nav className="mobileNav">
+              {all.slice(0, 4).map(nav)}
               <button
-                className={"source " + (demo ? "demo" : "")}
-                onClick={() => show(demo ? "Data source" : "Connect vehicle")}
+                aria-current={all.indexOf(page) > 3 ? "page" : undefined}
+                onClick={() => show("More")}
               >
-                {demo ? <FlaskConical /> : <Radio />}
-                {demo
-                  ? "Demo mode"
-                  : s.gps && s.status !== "Connected"
-                    ? "GPS enabled"
-                    : s.status}
-                <ChevronDown />
+                <Ellipsis />
+                <span>More</span>
               </button>
-              <div className="divider" />
-              <button
-                className="icon theme"
-                aria-label="Switch theme"
-                onClick={() => configure({ light: !s.options.light })}
-              >
-                {s.options.light ? <Moon /> : <Sun />}
-              </button>
-              <button
-                aria-label="Notifications"
-                className="icon relative"
-                onClick={() => show("Notifications")}
-              >
-                <Bell />
-                {alerts.length > 0 && <i className="dot" />}
-              </button>
-            </div>
-          </header>
-          {s.restored && (
-            <div className="row strip card">
-              <span>Recovered an interrupted trip</span>
-              <button onClick={() => show("Stop trip")}>Save trip</button>
-            </div>
-          )}
-          {page === "Home" ? (
-            <Home last={latest} />
-          ) : page === "Map" ? (
-            <MapPanel
-              key={s.draft?.id ?? s.current}
-              trip={s.draft ?? (demo ? latest : undefined)}
-            />
-          ) : page === "Trips" || page === "Analytics" ? (
-            <Trips
-              id={id}
-              trips={trips}
-              analytics={page === "Analytics"}
-              key={page}
-            />
-          ) : page === "Diagnostics" ? (
-            <Diagnostics key={s.current} />
-          ) : page === "Settings" ? (
-            <Settings />
-          ) : page === "Vehicles" ? (
-            <Vehicles garage />
-          ) : (
-            <Records
-              key={page + s.current}
-              trips={trips}
-              fuel={page === "Fuel & costs"}
-            />
-          )}
-        </main>
-        <nav className="mobileNav">
-          {all.slice(0, 4).map(nav)}
-          <button
-            aria-current={all.indexOf(page) > 3 ? "page" : undefined}
-            onClick={() => show("More")}
-          >
-            <Ellipsis />
-            <span>More</span>
-          </button>
-        </nav>
+            </nav>
+          </>
+        )}
         {dialog && (
           <Modal
             title={
