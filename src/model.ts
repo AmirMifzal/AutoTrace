@@ -97,7 +97,7 @@ export type Settings = typeof settings
 export const uid = () => crypto.randomUUID()
 export const num = (v?: number, n = 1) =>
   v == null || !Number.isFinite(v)
-    ? "—"
+    ? "N/A"
     : v.toLocaleString("en-MY", {
         minimumFractionDigits: n,
         maximumFractionDigits: n,
@@ -142,7 +142,42 @@ export function distance(a: Fix, b: Fix) {
     )
   )
 }
+// Broad passenger/light vehicle limits. Keep genuine zero readings.
+export function validate(p: Point) {
+  const bounds = {
+    speed: [0, 255],
+    gps: [0, 320],
+    rpm: [0, 16383.75],
+    fuel: [0, 100],
+    temp: [-40, 215],
+    intake: [-40, 215],
+    load: [0, 100],
+    throttle: [0, 100],
+    volts: [4, 60],
+    maf: [0, 655.35],
+    rate: [0, 1000],
+  }
+  for (const k of Object.keys(bounds) as (keyof typeof bounds)[]) {
+    const v = p[k],
+      [lo, hi] = bounds[k]
+    if (v == null || !Number.isFinite(v) || v < lo || v > hi) delete p[k]
+  }
+  return p
+}
+export function speedCheck(rows: Point[]) {
+  const tail = rows.slice(-3)
+  if (tail.length !== 3 || tail[2].t - tail[0].t < 1500) return false
+  return tail.every(
+    ({ speed, gps, t }, i) =>
+      speed != null &&
+      gps != null &&
+      (!i || (t > tail[i - 1].t && t - tail[i - 1].t <= 2000)) &&
+      Math.abs(speed - gps) > Math.max(10, Math.max(speed, gps) * 0.15),
+  )
+}
 export function enrich(p: Point, petrol: boolean): Point {
+  validate(p)
+  delete p.eff
   const v = velocity(p)
   if (p.rate == null && p.maf != null && petrol) {
     p.rate = (p.maf * 3600) / (14.7 * 745)
@@ -199,7 +234,7 @@ export function analyze(trip: Trip, l: Limits) {
         litres += (p.rate * dt) / 3600
         if (stopped) idleFuel += (p.rate * dt) / 3600
       }
-      if (v != null && u != null) {
+      if (v != null && u != null && (a.speed == null) === (p.speed == null)) {
         const acc = (v - u) / (dt * 3.6)
         // A phone impulse corroborates marginal changes. Direction comes from road speed.
         const factor = (p.motion ?? 0) > 2.5 ? 0.9 : 1

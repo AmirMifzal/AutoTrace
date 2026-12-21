@@ -222,7 +222,13 @@ export async function gps(enable: boolean) {
         throw Error("GPS requires HTTPS and a supported browser.")
       watch = navigator.geolocation.watchPosition(
         ({ coords: c, timestamp: t }) => {
-          if (!s.gps || c.accuracy > 60) return
+          if (
+            !s.gps ||
+            c.accuracy > 60 ||
+            !Number.isFinite(t) ||
+            (lastFix && t <= lastFix.t)
+          )
+            return
           const p: Point = {
             lat: c.latitude,
             lng: c.longitude,
@@ -234,7 +240,7 @@ export async function gps(enable: boolean) {
             const dt = (t - lastFix.t) / 1000,
               metres = 1000 * distance(lastFix, p)
             if (dt >= 1 && dt <= 10 && metres / dt < 85)
-              p.gps = metres < c.accuracy ? 0 : (metres * 3.6) / dt
+              p.gps = metres < c.accuracy ? undefined : (metres * 3.6) / dt
           }
           lastFix = p
         },
@@ -411,7 +417,9 @@ async function tick() {
       (s.draft && !s.restored)
     ) {
       const p: Point =
-        lastFix && t - lastFix.t < 2500 ? { ...lastFix, t } : { t }
+        lastFix && t >= lastFix.t && t - lastFix.t < 2500
+          ? { ...lastFix, t }
+          : { t }
       Object.assign(p, ble.snapshot(t))
       if (s.motion && peak > 0) p.motion = peak
       peak = 0
@@ -488,7 +496,7 @@ export async function boot() {
     draft,
     trips: trips.sort((a, b) => b.start - a.start),
     recent:
-      draft?.points.slice(-90) ??
+      (draft ? [] : undefined) ??
       (profile && profile.current !== "demo" ? [] : preview),
     loaded: true,
     restored: !!draft,

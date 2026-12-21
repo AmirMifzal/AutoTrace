@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { BleElm, codes, decode } from "../src/ble.ts"
 import { setTimeout as wait } from "node:timers/promises"
 
-function mock(noECU = false) {
+function mock(noECU = false, overrides: Record<string, string> = {}) {
   const log: string[] = []
   const receiver = Object.assign(new EventTarget(), {
     value: new DataView(new ArrayBuffer(0)),
@@ -25,8 +25,10 @@ function mock(noECU = false) {
             "03": "43010300",
             "0101": "410181070101",
             "020C00": "420C001AF8",
+            ...overrides,
           } as Record<string, string>
         )[cmd] ?? (cmd.startsWith("AT") ? "OK" : "NO DATA")
+      if (response === "SILENT") return
       for (const part of [
         response.slice(0, 3),
         response.slice(3) + "\r",
@@ -120,4 +122,104 @@ test("BLE parser rejects incomplete readings and handles multi-frame faults", ()
     "C0001",
     "B0001",
   ])
+})
+import { fmt, speedCheck, validate } from "../src/model.ts"
+test("strict validation preserves valid zeros and rejects invalid readings", () => {
+  assert.equal(fmt("fuel", 0), "0")
+  assert.equal(fmt("fuel", undefined), "N/A")
+  assert.deepEqual(
+    validate({
+      t: 1,
+      speed: 0,
+      gps: NaN,
+      temp: 216,
+      load: 101,
+      rpm: -1,
+      fuel: 0,
+      volts: 0,
+    }),
+    { t: 1, speed: 0, fuel: 0 },
+  )
+  for (const raw of [
+    "410D00FF",
+    "410C10",
+    "410D10\r410D12",
+    "7F0111",
+    "410DZZ",
+  ])
+    assert.equal(decode("0D", raw), undefined)
+  assert.equal(decode("0D", "410D00"), 0)
+  assert.equal(decode("42", "4142FFFF"), undefined)
+})
+test("speed cross-check requires sustained paired samples", () => {
+  const rows = [0, 1000, 2000].map((t) => ({ t, speed: 80, gps: 55 }))
+  assert.ok(speedCheck(rows))
+  assert.ok(!speedCheck([...rows, { t: 3000, speed: 80 }]))
+  assert.ok(!speedCheck([...rows, { t: 3000, speed: 80, gps: 78 }]))
+  assert.ok(!speedCheck([...rows, { t: 8000, speed: 80, gps: 55 }]))
+})
+test("setup errors, malformed masks and silent sensors cannot establish a connection", async () => {
+  for (const overrides of [
+    { ATL0: "?" },
+    { "0100": "410000180000FF" },
+    { "010C": "NO DATA", "010D": "410F00" },
+  ]) {
+    const ble = new BleElm(
+      () => {},
+      () => {},
+    )
+    await assert.rejects(
+      ble.choose(mock(false, overrides as Record<string, string>).picker),
+    )
+    assert.deepEqual(ble.snapshot(Date.now()), {})
+  }
+})
+test("discovery follows additional pages and skips unsupported signals", async () => {
+  const { picker, log } = mock(false, {
+    "0100": "410000000001",
+    "0120": "412000020000",
+    "012F": "412F00",
+  })
+  const ble = new BleElm(
+    () => {},
+    () => {},
+  )
+  try {
+    await ble.choose(picker)
+    assert.deepEqual(ble.snapshot(Date.now()), { fuel: 0 })
+    assert.ok(
+      log.includes("0120") && !log.includes("010D") && !log.includes("0140"),
+    )
+  } finally {
+    ble.close()
+  }
+})
+test("a missing prompt expires and reconnects through a fresh handshake", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const replies: Record<string, string> = {}
+  const { picker, log } = mock(false, replies)
+  let status = ""
+  const ble = new BleElm(
+    (s) => (status = s),
+    () => {},
+  )
+  const flush = () => new Promise<void>((resolve) => setImmediate(resolve))
+  try {
+    await ble.choose(picker)
+    replies["010C"] = replies["010D"] = "SILENT"
+    t.mock.timers.tick(130)
+    await flush()
+    t.mock.timers.tick(4001)
+    await flush()
+    assert.equal(status, "Reconnecting")
+    assert.deepEqual(ble.snapshot(Date.now()), {})
+    delete replies["010C"]
+    delete replies["010D"]
+    t.mock.timers.tick(2000)
+    await flush()
+    assert.equal(status, "Connected")
+    assert.equal(log.filter((c) => c === "0100").length, 2)
+  } finally {
+    ble.close()
+  }
 })

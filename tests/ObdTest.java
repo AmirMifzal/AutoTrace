@@ -6,6 +6,10 @@ public class ObdTest {
   assert Obd.decode(0x42,"414236B0",false)==14;
   assert Obd.decode(0x5e,"415E0064",false)==5;
   assert Obd.decode(5,"42050080",true)==88;
+  assert Obd.decode(13,"410D00",false)==0;
+  assert Obd.decode(13,"410D0001",false)==null;
+  assert Obd.decode(13,"410D10\r410D20",false)==null;
+  assert Obd.decode(66,"4142FFFF",false)==null;
   assert Obd.decode(5,"NO DATA",false)==null;
   assert Obd.decode(12,"410C12",false)==null;
   assert Obd.discover(cmd->cmd.equals("0100")?"410000180001":"412000020000").equals(List.of(12,13,32,47));

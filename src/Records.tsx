@@ -175,7 +175,19 @@ export function Diagnostics() {
         ) : (
           <p>No diagnostic scans recorded.</p>
         )}
-        <h3>Supported PIDs</h3>
+        <h3>
+          Supported PIDs{" "}
+          {s.pids.length ? "· current ECU" : r ? "· saved scan" : ""}
+        </h3>
+        {s.pids.length > 0 && (
+          <small>
+            Fuel level (2F) ·{" "}
+            {s.pids.includes("2F") ? "Supported" : "Not reported"} · Fuel rate
+            (5E) · {s.pids.includes("5E") ? "Supported" : "Not reported"} ·
+            Airflow (10) ·{" "}
+            {s.pids.includes("10") ? "Supported" : "Not reported"}
+          </small>
+        )}
         <p>
           {(s.pids.length ? s.pids : (r?.pids ?? [])).join(" · ") ||
             "Connect an adapter to discover supported readings."}
@@ -204,7 +216,7 @@ export function Diagnostics() {
               window.scrollTo(0, 0)
             }}
           >
-            {date(r.t)} · {time(r.t)} · {r.codes?.length ?? "—"} codes
+            {date(r.t)} · {time(r.t)} · {r.codes?.length ?? "N/A"} codes
           </button>
         ))}
         {!scans.length && <p>No previous scans</p>}

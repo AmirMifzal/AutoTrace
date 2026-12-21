@@ -69,9 +69,13 @@ export function decode(pid: PID, raw: string, frame = false) {
   const bytes = payloads(
     raw,
     (frame ? "42" : "41") + pid + (frame ? "00" : ""),
-  ).find((x) => x.length >= size)
-  if (!bytes) return
-  const n = parseInt(bytes.slice(0, size), 16)
+  ).filter((x) => x.length === size)
+  if (new Set(bytes).size !== 1) return
+  const value = bytes[0]
+  if (!value) return
+  const n = parseInt(value, 16)
+  if (pid === "42" && (n < 4000 || n > 60000)) return
+  if (pid === "5E" && n > 20000) return
   switch (pid) {
     case "0C":
       return n / 4
@@ -115,7 +119,7 @@ export function codes(raw: string) {
 function readiness(raw: string) {
   const result: string[] = []
   for (const s of payloads(raw, "4101")) {
-    if (s.length < 8) continue
+    if (s.length !== 8) continue
     const [a, b, c, d] = [0, 2, 4, 6].map((i) =>
       parseInt(s.slice(i, i + 2), 16),
     )
@@ -159,6 +163,7 @@ function readiness(raw: string) {
 
 // One ELM prompt per request, even when BLE notifications split a response.
 class Port {
+  private closed = false
   private pending?: { finish: (err?: Error) => void; text: string }
   private receive = () => {
     const p = this.pending
@@ -176,11 +181,12 @@ class Port {
   rx: Channel
   tx: Channel
   close() {
+    this.closed = true
     this.rx.removeEventListener("characteristicvaluechanged", this.receive)
     this.pending?.finish(Error("Bluetooth disconnected"))
   }
   ask(command: string, ms = 4000) {
-    if (!allowed.has(command) || this.pending)
+    if (this.closed || !allowed.has(command) || this.pending)
       throw Error("Invalid or overlapping OBD-II request")
     return new Promise<string>((resolve, reject) => {
       const timer = setTimeout(
@@ -207,6 +213,19 @@ class Port {
         : this.tx.writeValueWithoutResponse(data)
       write.catch((e) => p.finish(e))
     })
+  }
+}
+async function deadline<T>(task: Promise<T>, ms = 10000) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      task,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(Error("Bluetooth setup timed out")), ms)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
   }
 }
 export class BleElm {
@@ -257,16 +276,26 @@ export class BleElm {
   private async open(device: Adapter) {
     this.connecting = true
     try {
-      const server = await device.gatt.connect()
-      const service = await server.getPrimaryService(0xfff0)
-      const rx = await service.getCharacteristic(0xfff1)
-      const tx = await service.getCharacteristic(0xfff2).catch(() => rx)
-      await rx.startNotifications()
+      const server = await deadline(device.gatt.connect())
+      const service = await deadline(server.getPrimaryService(0xfff0))
+      const rx = await deadline(service.getCharacteristic(0xfff1))
+      const tx = await deadline(
+        service.getCharacteristic(0xfff2).catch(() => rx),
+      )
+      if (
+        !rx.properties.notify ||
+        !(tx.properties.write || tx.properties.writeWithoutResponse)
+      )
+        throw Error("Incompatible BLE characteristics")
+      await deadline(rx.startNotifications())
       if (device !== this.device) throw Error("Connection cancelled")
       const port = (this.port = new Port(rx, tx))
       // Some adapters expose both a combined serial channel and a write-only channel.
       try {
-        await port.ask("ATI", 2500)
+        if (
+          !/(ELM|OBD|STN|VLINK|VIECAR|VGATE)/i.test(await port.ask("ATI", 2500))
+        )
+          throw Error("Unrecognised ELM327 adapter")
       } catch (e) {
         if (
           tx === rx ||
@@ -276,15 +305,26 @@ export class BleElm {
         )
           throw e
         port.tx = rx
-        await port.ask("ATI", 2500)
+        if (
+          !/(ELM|OBD|STN|VLINK|VIECAR|VGATE)/i.test(await port.ask("ATI", 2500))
+        )
+          throw Error("Unrecognised ELM327 adapter")
       }
-      for (const cmd of init) await port.ask(cmd)
+      for (const cmd of init) {
+        const reply = await port.ask(cmd)
+        if (
+          cmd === "ATZ"
+            ? !/(ELM|OBD|STN|VLINK|VIECAR|VGATE|OK)/i.test(reply)
+            : !/^OK$/im.test(reply.trim())
+        )
+          throw Error("Adapter setup failed at " + cmd)
+      }
       const supported: string[] = []
       for (let base = 0; base <= 192; base += 32) {
         const pid = hex(base)
         const raw = await port.ask("01" + pid, base ? 4000 : 15000)
         const mask = payloads(raw, "41" + pid)
-          .filter((v) => v.length >= 8)
+          .filter((v) => v.length === 8)
           .reduce((a, v) => a | parseInt(v.slice(0, 8), 16), 0)
         if (!base && !mask)
           throw Error(
@@ -301,7 +341,20 @@ export class BleElm {
       )
       const slow = ids.filter((k) => supported.includes(k) && !fast.includes(k))
       this.queue = slow.length ? slow.flatMap((k) => [...fast, k]) : fast
-      this.retries = this.index = this.misses = 0
+      this.index = this.misses = 0
+      let valid = false
+      for (const k of [...fast, ...slow]) {
+        const value = decode(k, await port.ask("01" + k))
+        if (value != null) {
+          this.cache.set(k, { value, time: Date.now() })
+          valid = true
+          break
+        }
+      }
+      if (!valid || this.port !== port)
+        throw Error(
+          "No valid supported sensor readings. Check ignition and adapter.",
+        )
       this.active = true
       this.status("Connected", supported)
       this.schedule()
@@ -324,6 +377,7 @@ export class BleElm {
             this.cache.delete(k)
             if (++this.misses >= 10) throw Error("No vehicle response")
           } else {
+            this.retries = 0
             this.cache.set(k, { value, time: Date.now() })
             this.misses = 0
           }
@@ -337,7 +391,11 @@ export class BleElm {
   snapshot(now: number) {
     const point: Partial<Point> = {}
     for (const [k, r] of this.cache)
-      if (now - r.time < (["0C", "0D"].includes(k) ? 3000 : 10000))
+      if (
+        this.active &&
+        now >= r.time &&
+        now - r.time < (["0C", "0D"].includes(k) ? 3000 : 10000)
+      )
         point[names[k]] = r.value
     return point
   }
@@ -350,7 +408,9 @@ export class BleElm {
     if (this.port !== port) throw Error("Adapter disconnected")
     try {
       const result = codes(await port.ask("03", 7000))
-      const ready = readiness(await port.ask("0101"))
+      const ready = this.pids.includes("01")
+        ? readiness(await port.ask("0101"))
+        : []
       const freeze: Point = { t: 0 }
       if (result?.length)
         for (const k of ids)
@@ -407,6 +467,7 @@ export class BleElm {
   close() {
     const d = this.device
     this.device = undefined
+    this.retries = 0
     this.reset()
     d?.removeEventListener("gattserverdisconnected", this.lost)
     d?.gatt.disconnect()

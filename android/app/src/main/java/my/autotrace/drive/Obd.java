@@ -44,7 +44,7 @@ final class Obd {
         for (int base=0;base<=0xC0;base+=32) {
             long mask=0;
             List<String> replies=payloads(link.ask("01"+hex(base)),"41"+hex(base));
-            for (String s:replies) if(s.length()>=8) mask|=Long.parseLong(s.substring(0,8),16);
+            for (String s:replies) if(s.length()==8) mask|=Long.parseLong(s.substring(0,8),16);
             if(base==0&&mask==0) throw new IOException("No supported PIDs reported");
             for(int n=1;n<=32;n++) if((mask&(1L<<(32-n)))!=0) result.add(base+n);
             if((mask&1)==0) break;
@@ -53,12 +53,16 @@ final class Obd {
     }
     static Double decode(int pid,String raw,boolean frame) {
         String prefix=(frame?"42":"41")+hex(pid)+(frame?"00":"");
-        for(String s:payloads(raw,prefix)) {
-            if(s.length()<2)continue;
+        int width=(pid==12||pid==16||pid==66||pid==94)?4:2;
+        Set<String> matches=new HashSet<>(payloads(raw,prefix));
+        matches.removeIf(v->v.length()!=width);
+        if(matches.size()!=1)return null;
+        for(String s:matches) {
             int a=Integer.parseInt(s.substring(0,2),16);
             if(pid==0x0C||pid==0x10||pid==0x42||pid==0x5E){
                 if(s.length()<4)continue;
                 double ab=Integer.parseInt(s.substring(0,4),16);
+                if(pid==66&&(ab<4000||ab>60000)||pid==94&&ab>20000)return null;
                 return ab/(pid==0x0C?4:pid==0x10?100:pid==0x42?1000:20);
             }
             if(pid==0x0D)return (double)a;

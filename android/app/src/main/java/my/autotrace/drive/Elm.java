@@ -30,17 +30,29 @@ final class Elm implements AutoCloseable {
         try {
             if(closed)return;
             socket=device.createRfcommSocketToServiceRecord(SPP);
-            socket.connect();
-            for(String command:new String[]{"ATZ","ATE0","ATL0","ATS0","ATH0","ATSP0"}) ask(command);
+            BluetoothSocket attempt=socket;
+            ScheduledExecutorService watchdog=Executors.newSingleThreadScheduledExecutor();
+            watchdog.schedule(()->{try{attempt.close();}catch(IOException ignored){}},12,TimeUnit.SECONDS);
+            try{attempt.connect();}finally{watchdog.shutdownNow();}
+            for(String command:new String[]{"ATZ","ATE0","ATL0","ATS0","ATH0","ATSP0"}) {
+                String response=ask(command).trim().toUpperCase(Locale.ROOT);
+                if(command.equals("ATZ")?!response.matches("(?s).*(ELM|STN|OBD|VLINK|VIECAR|VGATE|OK).*"):!Arrays.asList(response.split("[\\r\\n]+")).contains("OK"))
+                    throw new IOException("Invalid adapter setup response");
+            }
             supported=Obd.discover(this::ask);
             queue.clear();
             for(int pid:new int[]{4,5,15,16,17,47,66,94}) {
                 for(int fast:new int[]{13,12}) if(supported.contains(fast)) queue.add(fast);
                 if(supported.contains(pid)) queue.add(pid);
             }
-            index=misses=retries=0;
+            index=misses=0;
+            for(int pid:new LinkedHashSet<>(queue)){
+                Double value=Obd.decode(pid,ask("01"+Obd.hex(pid)),false);
+                if(value!=null){cache.put(pid,new Reading(value));break;}
+            }
+            if(cache.isEmpty())throw new IOException("No valid sensor response");
             status="Connected";
-            if(!queue.isEmpty())poll();
+            poll();
         } catch(Exception e){retry();}
     }
     private void retry(){
@@ -53,10 +65,10 @@ final class Elm implements AutoCloseable {
     }
     private void poll(){
         try {
-            if(closed)return;
+            if(closed||!"Connected".equals(status))return;
             int pid=queue.get(index++%queue.size());
             Double value=Obd.decode(pid,ask("01"+Obd.hex(pid)),false);
-            if(value!=null){cache.put(pid,new Reading(value));misses=0;}
+            if(value!=null){cache.put(pid,new Reading(value));misses=retries=0;}
             else {cache.remove(pid);if(++misses>=10)throw new IOException("Lost ECU");}
             worker.schedule(this::poll,80,TimeUnit.MILLISECONDS);
         } catch(Exception e){retry();}
@@ -98,7 +110,7 @@ final class Elm implements AutoCloseable {
                 JSONObject data=new JSONObject().put("t",System.currentTimeMillis()).put("pids",pids());
                 List<String> codes=Obd.codes(ask("03"));
                 data.put("codes",codes==null?JSONObject.NULL:new JSONArray(codes));
-                data.put("ready",new JSONArray(Obd.readiness(ask("0101"))));
+                data.put("ready",supported.contains(1)?new JSONArray(Obd.readiness(ask("0101"))):new JSONArray());
                 JSONObject frame=new JSONObject().put("t",0);
                 if(codes!=null&&!codes.isEmpty()) for(int pid:Obd.FIELDS.keySet()){
                     if(!supported.contains(pid))continue;
@@ -106,7 +118,7 @@ final class Elm implements AutoCloseable {
                     if(value!=null)frame.put(Obd.FIELDS.get(pid),value);
                 }
                 callback.finish(data.put("freeze",frame),null);
-            }catch(Exception e){callback.finish(null,e);}
+            }catch(Exception e){retry();callback.finish(null,e);}
         });
     }
     private void shutdownSocket(){try{if(socket!=null)socket.close();}catch(IOException ignored){}}

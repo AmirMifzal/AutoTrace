@@ -269,7 +269,7 @@ function TripFacts({ a }: { a: Report }) {
           Duration: duration(a.seconds),
           "Average speed": num(a.avg) + " km/h",
           "Top speed": num(a.max) + " km/h",
-          "Idle time": a.idle == null ? "—" : duration(a.idle),
+          "Idle time": a.idle == null ? "N/A" : duration(a.idle),
           "Est. fuel": num(a.litres, 2) + " L",
           "Est. idle fuel": num(a.idleFuel, 2) + " L",
           "Est. cost": "RM " + num(a.cost, 2),

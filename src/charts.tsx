@@ -54,7 +54,7 @@ export function Spark({
   const nums = [...series, ...(other ?? [])].filter((x) => x != null)
   if (nums.length === 0)
     return small ? (
-      <div className="missing">Unavailable</div>
+      <div className="missing">No recent readings</div>
     ) : (
       <p className="empty">No readings for this selection</p>
     )
@@ -298,7 +298,7 @@ export function Score({ report }: { report?: Report }) {
           />
         </svg>
         <div>
-          {value ?? "—"}
+          {value ?? "N/A"}
           <small>out of 100</small>
         </div>
       </div>
@@ -322,7 +322,7 @@ export function Score({ report }: { report?: Report }) {
             {label}
             <strong>
               {value == null
-                ? "—"
+                ? "N/A"
                 : report?.events.filter((e) => e.label === label).length}
             </strong>
           </div>

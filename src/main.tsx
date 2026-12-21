@@ -69,6 +69,7 @@ import {
 } from "./Garage"
 import { Diagnostics, Records } from "./Records"
 
+import { speedCheck } from "./model"
 function Home({ last }: { last?: Trip }) {
   const s = useStore(),
     v = car(),
@@ -144,6 +145,19 @@ function Home({ last }: { last?: Trip }) {
           <span>{num(r.km, 2)} km</span>
           <span>Est. {num(r.litres, 2)} L</span>
           <button onClick={() => go("Map")}>View route</button>
+        </div>
+      )}
+      {!demo && s.gps && s.status === "Connected" && (
+        <div className="card strip row wrap" role="status">
+          <span>
+            OBD-II {fmt("speed", current().speed)} km/h · GPS{" "}
+            {fmt("gps", current().gps)} km/h
+          </span>
+          {speedCheck(s.recent) && (
+            <b className="amber">
+              Speed mismatch · check GPS reception and adapter
+            </b>
+          )}
         </div>
       )}
       <div className="sectionHead row">

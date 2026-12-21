@@ -567,8 +567,8 @@ export function MapPanel({
       <div className="row wrap">
         <b>{coords(p)}</b>
         <span>
-          {p.t ? time(p.t) : "Waiting for data"} ·{" "}
-          {fmt("speed", p.speed ?? p.gps)} km/h · {fmt("rpm", p.rpm)} rpm ·{" "}
+          {p.t ? time(p.t) : "Waiting for data"} · OBD {fmt("speed", p.speed)}{" "}
+          km/h · GPS {fmt("gps", p.gps)} km/h · {fmt("rpm", p.rpm)} rpm ·{" "}
           {fmt("temp", p.temp)} °C
         </span>
       </div>
