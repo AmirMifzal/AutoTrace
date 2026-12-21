@@ -1,5 +1,16 @@
-import { useState } from "react"
-import { Plus, ScanLine, Trash2, Check, Activity } from "lucide-react"
+import { useState, useMemo } from "react"
+import { Graph } from "./charts"
+import {
+  Wrench,
+  ChartSpline,
+  History,
+  Fuel,
+  Plus,
+  ScanLine,
+  Trash2,
+  Check,
+  Activity,
+} from "lucide-react"
 import {
   act,
   car,
@@ -67,7 +78,13 @@ const definitions: Record<string, string[]> = {
     "Check supply history and seek manufacturer-specific diagnostics.",
   ],
 }
-function Readings({ point }: { point: Point }) {
+function Readings({
+  point,
+  history = [],
+}: {
+  point: Point
+  history?: Point[]
+}) {
   return (
     <Facts
       items={Object.fromEntries(
@@ -75,7 +92,11 @@ function Readings({ point }: { point: Point }) {
           .slice(0, -2)
           .map((k) => [
             (point.derived && k === "rate" ? "Est. " : "") + fields[k][0],
-            fmt(k, point[k]) + " " + fields[k][1],
+            point[k] == null
+              ? history.some((p) => p[k] != null)
+                ? "N/A · Stale"
+                : "N/A"
+              : fmt(k, point[k]) + " " + fields[k][1],
           ]),
       )}
     />
@@ -88,9 +109,10 @@ export function Diagnostics() {
     [selected, choose] = useState(0),
     r = scans[selected],
     connected = isDemo() || s.status === "Connected"
-  const warn = warnings(current(), s.options.limits)
+  const point = current(),
+    warn = warnings(point, s.options.limits)
   return (
-    <div className="stack">
+    <div className="stack diagnosticLayout">
       <section className="card panel stack">
         <div className="row wrap">
           <h2>
@@ -124,8 +146,17 @@ export function Diagnostics() {
         </p>
         {r ? (
           <>
+            <Facts
+              items={{
+                "Stored DTCs": r.codes?.length ?? "N/A",
+                "Reported PIDs": r.pids.length || "N/A",
+                "Readiness monitors":
+                  r.ready.filter((x) => !x.startsWith("MIL")).length || "N/A",
+              }}
+            />
             <span>
-              {date(r.t)} · {time(r.t)} · {r.location}
+              {isDemo() ? "Demo scan" : "Saved scan"} · {date(r.t)} ·{" "}
+              {time(r.t)} · {r.location}
             </span>
             {r.codes === null ? (
               <p>Stored codes unavailable</p>
@@ -138,8 +169,25 @@ export function Diagnostics() {
                   "Vehicle-specific fault",
                   "Look up this exact code in the manufacturer’s service information.",
                 ]
+                const recurring = scans.filter((a) =>
+                  a.codes?.includes(c),
+                ).length
+                const lamp = r.ready.some((x) => /^MIL on/i.test(x))
                 return (
-                  <div key={c} className="inset stack">
+                  <div
+                    key={c}
+                    className={
+                      "fault stack" + (lamp || recurring > 1 ? " priority" : "")
+                    }
+                  >
+                    <small className="amber">
+                      {lamp
+                        ? "MIL on · Prioritise inspection"
+                        : recurring > 1
+                          ? "Recurring · Review history"
+                          : "Review required"}{" "}
+                      · Code severity unavailable
+                    </small>
                     <b className="amber">
                       {c} ·{" "}
                       {
@@ -157,15 +205,32 @@ export function Diagnostics() {
                     <p>Possible cause — {cause}</p>
                     <p>{step}</p>
                     <small>
-                      Reported in{" "}
-                      {scans.filter((a) => a.codes?.includes(c)).length} scans
+                      Reported in {recurring}{" "}
+                      {recurring === 1 ? "scan" : "scans"}
                     </small>
                   </div>
                 )
               })
             )}
             <h3>Emissions readiness</h3>
-            <p>{r.ready.join(" · ") || "Unavailable"}</p>
+            <div className="tools chips">
+              {r.ready.length
+                ? r.ready.map((x) => (
+                    <small
+                      key={x}
+                      className={
+                        /incomplete|MIL on|not ready/i.test(x)
+                          ? "amber"
+                          : / ready|MIL off/i.test(x)
+                            ? "green"
+                            : ""
+                      }
+                    >
+                      {x}
+                    </small>
+                  ))
+                : "Unavailable"}
+            </div>
             <h3>Freeze frame</h3>
             {Object.keys(r.freeze).some((k) => k !== "t") ? (
               <Readings point={r.freeze} />
@@ -189,25 +254,57 @@ export function Diagnostics() {
             {s.pids.includes("10") ? "Supported" : "Not reported"}
           </small>
         )}
-        <p>
-          {(s.pids.length ? s.pids : (r?.pids ?? [])).join(" · ") ||
-            "Connect an adapter to discover supported readings."}
-        </p>
+        <div className="tools chips">
+          {(s.pids.length ? s.pids : (r?.pids ?? [])).map((id) => (
+            <small key={id}>
+              {id}{" "}
+              {
+                (
+                  {
+                    "01": "Readiness",
+                    "04": "Load",
+                    "05": "Coolant",
+                    "0C": "RPM",
+                    "0D": "Speed",
+                    "0F": "Intake",
+                    "10": "Airflow",
+                    "11": "Throttle",
+                    "2F": "Fuel",
+                    "42": "Voltage",
+                    "5E": "Fuel rate",
+                  } as Record<string, string>
+                )[id]
+              }
+            </small>
+          ))}
+          {!s.pids.length && !r?.pids.length && (
+            <p>Connect an adapter to discover supported readings.</p>
+          )}
+        </div>
       </section>
       <section className="card panel stack">
         <h2>
           <Activity />
-          {isDemo() ? "Sample readings" : "Live readings"}
+          {isDemo()
+            ? "Sample readings"
+            : keys.some((k) => point[k] != null)
+              ? "Live readings"
+              : s.recent.some((p) => keys.some((k) => p[k] != null))
+                ? "Stale readings"
+                : "Readings unavailable"}
         </h2>
         {warn.map((a) => (
           <b key={a} className="amber">
             {a}
           </b>
         ))}
-        <Readings point={current()} />
+        <Readings point={point} history={s.recent} />
       </section>
       <section className="card panel stack">
-        <h2>Diagnostic history</h2>
+        <h2>
+          <History />
+          Diagnostic history
+        </h2>
         {scans.map((r, i) => (
           <button
             key={r.t}
@@ -235,9 +332,24 @@ export function Records({ fuel, trips }: { fuel: boolean; trips: Trip[] }) {
     .filter((e) => e.car === s.current && e.category !== "Refuel")
     .sort((a, b) => b.date.localeCompare(a.date))
   const rows = entries.filter((e) => e.date >= periodStart(period))
-  const reports = trips
-    .filter((t) => day(t.start) >= periodStart(period))
-    .map((t) => ({ t, a: analyze(t, s.options.limits) }))
+  const first = periodStart(period)
+  const reports = useMemo(
+    () =>
+      !fuel
+        ? []
+        : trips
+            .filter((t) => day(t.start) >= first)
+            .map((t) => ({ t, a: analyze(t, s.options.limits) })),
+    [fuel, trips, first, s.options.limits],
+  )
+  const reminders = entries
+    .filter((e) => e.at || e.due)
+    .sort(
+      (a, b) =>
+        Number(!!due(b, v)) - Number(!!due(a, v)) ||
+        (a.due || "9999").localeCompare(b.due || "9999") ||
+        (a.at || Infinity) - (b.at || Infinity),
+    )
   const total = sum(rows.map((e) => e.amount)),
     litres = sum(reports.map((x) => x.a.litres))
   const change = (list: Entry[]) => save({ entries: list })
@@ -250,7 +362,10 @@ export function Records({ fuel, trips }: { fuel: boolean; trips: Trip[] }) {
       )}
       <section className="card panel stack">
         <div className="row wrap">
-          <h2>{fuel ? "Trip fuel & costs" : "Maintenance overview"}</h2>
+          <h2>
+            {fuel ? <Fuel /> : <Wrench />}
+            {fuel ? "Trip fuel & costs" : "Maintenance overview"}
+          </h2>
           <Period value={period} set={set} />
         </div>
         <Facts
@@ -300,35 +415,58 @@ export function Records({ fuel, trips }: { fuel: boolean; trips: Trip[] }) {
               </label>
               <button>Update</button>
             </form>
-            {entries
-              .filter((e) => e.at || e.due)
-              .map((e) => (
-                <div className="row wrap" key={e.id}>
+            <h3>Upcoming service</h3>
+            {!reminders.length && (
+              <small>
+                Add a service with a mileage or date reminder to track it here.
+              </small>
+            )}
+            {reminders.map((e) => (
+              <div className="row wrap" key={e.id}>
+                <div className="serviceProgress">
                   <b className={due(e, v) ? "amber" : ""}>
                     {e.category} · {due(e, v) ? "Due now" : "Reminder"} {e.due}{" "}
                     {e.at ? num(e.at, 0) + " km" : ""}
                   </b>
-                  <button
-                    onClick={() =>
-                      change(
-                        s.entries.map((x) =>
-                          x.id === e.id ? { ...x, at: 0, due: "" } : x,
-                        ),
-                      )
-                    }
-                  >
-                    <Check />
-                    Dismiss
-                  </button>
+                  {e.at > e.odo && (
+                    <>
+                      <progress
+                        aria-label={e.category + " service interval"}
+                        value={Math.max(0, v.odo - e.odo)}
+                        max={e.at - e.odo}
+                      />
+                      <small>
+                        {num(Math.abs(e.at - v.odo), 0)} km{" "}
+                        {v.odo > e.at ? "overdue" : "remaining"} · serviced at{" "}
+                        {num(e.odo, 0)} km
+                      </small>
+                    </>
+                  )}
                 </div>
-              ))}
+                <button
+                  onClick={() =>
+                    change(
+                      s.entries.map((x) =>
+                        x.id === e.id ? { ...x, at: 0, due: "" } : x,
+                      ),
+                    )
+                  }
+                >
+                  <Check />
+                  Dismiss
+                </button>
+              </div>
+            ))}
           </>
         )}
       </section>
       {!fuel && (
         <section className="card panel stack">
           <div className="row wrap">
-            <h2>Service history</h2>
+            <h2>
+              <History />
+              Service history
+            </h2>
             <button className="primary" onClick={() => add(!form)}>
               <Plus />
               {form ? "Cancel" : "Add service"}
@@ -442,7 +580,20 @@ export function Records({ fuel, trips }: { fuel: boolean; trips: Trip[] }) {
       )}
       {fuel && (
         <section className="card panel stack">
-          <h2>Estimated trip consumption</h2>
+          <h2>
+            <ChartSpline />
+            Efficiency trend
+          </h2>
+          {reports.length > 0 && (
+            <Graph
+              key={period}
+              title="Est. consumption"
+              unit="L/100 km"
+              data={reports.map((r) => r.a.eff).reverse()}
+              labels={reports.map((r) => date(r.t.start)).reverse()}
+            />
+          )}
+          <h3>Estimated trip consumption</h3>
           {!reports.length && <p>No trips recorded</p>}
           {reports.map(({ t, a }) => (
             <button

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, memo } from "react"
 import {
   Download,
   Pause,
@@ -6,7 +6,8 @@ import {
   Clock3,
   Route,
   Trash2,
-  MapPin,
+  ChevronDown,
+  ChartSpline,
   ChevronLeft,
   Pencil,
 } from "lucide-react"
@@ -36,7 +37,7 @@ import {
 } from "./model"
 import { Facts, useNav } from "./ui"
 import { Graph, Score, SensorGraph } from "./charts"
-import { MapPanel } from "./Map"
+import { MapPanel, Plot } from "./Map"
 export function download(trips: Trip[], type: "json" | "csv") {
   if (android) {
     void act(() =>
@@ -272,7 +273,7 @@ function TripFacts({ a }: { a: Report }) {
           "Idle time": a.idle == null ? "N/A" : duration(a.idle),
           "Est. fuel": num(a.litres, 2) + " L",
           "Est. idle fuel": num(a.idleFuel, 2) + " L",
-          "Est. cost": "RM " + num(a.cost, 2),
+          "Est. cost": a.cost == null ? "N/A" : "RM " + num(a.cost, 2),
           "Est. consumption": num(a.eff) + " L/100 km",
           "Est. economy": num(a.eff ? 100 / a.eff : undefined) + " km/L",
           Score: num(a.score, 0),
@@ -341,6 +342,66 @@ export function sum(a: (number | undefined)[]) {
   const b = a.filter((n) => n != null)
   return b.length ? b.reduce((x, y) => x + y, 0) : undefined
 }
+const Journey = memo(function Journey({
+  trip: t,
+  report: a,
+}: {
+  trip: Trip
+  report: Report
+}) {
+  const { go } = useNav()
+  return (
+    <details className="card journey">
+      <summary>
+        <div className="routeThumb" aria-hidden>
+          <Plot points={t.points} demo={t.car === "demo"} mini thumbnail />
+        </div>
+        <div className="routeText">
+          <small>
+            {date(t.start)} · {time(t.start)}
+          </small>
+          <b>
+            {t.from} → {t.to}
+          </b>
+          <div className="tools">
+            <small>
+              <Route />
+              {num(a.km)} km
+            </small>
+            <small>
+              <Clock3 />
+              {duration(a.seconds)}
+            </small>
+          </div>
+        </div>
+        <ChevronDown />
+      </summary>
+      <div className="journeyDetail">
+        <Facts
+          items={{
+            "Est. consumption": num(a.eff) + " L/100 km",
+            "Est. cost": a.cost == null ? "N/A" : "RM " + num(a.cost, 2),
+            "Driving score": a.score ?? "N/A",
+            Events: a.events.length,
+          }}
+        />
+        <button className="primary" onClick={() => go("Trips", t)}>
+          <Play />
+          Trip details & replay
+        </button>
+      </div>
+    </details>
+  )
+})
+function previousRange(start: string, period: string) {
+  if (!start) return
+  const end = new Date(start + "T00:00:00")
+  const before = new Date(end)
+  if (period === "Monthly") before.setMonth(before.getMonth() - 1)
+  else before.setDate(before.getDate() - (period === "Weekly" ? 7 : 1))
+  end.setDate(end.getDate() - 1)
+  return [day(+before), day(+end)]
+}
 export function Trips({
   trips,
   analytics,
@@ -351,7 +412,6 @@ export function Trips({
   id?: string
 }) {
   const s = useStore(),
-    { go } = useNav(),
     [query, search] = useState(""),
     [from, start] = useState(""),
     [to, end] = useState(""),
@@ -359,17 +419,41 @@ export function Trips({
     [sensor, change] = useState<Key>("speed"),
     [metric, trend] = useState("Distance"),
     [sel, choose] = useState("")
-  const matches = trips.filter(
-    (x) =>
-      day(x.start) >= from &&
-      day(x.start) >= periodStart(period) &&
-      (!to || day(x.start) <= to) &&
-      (x.from + " " + x.to).toLowerCase().includes(query.toLowerCase()),
+  const first = periodStart(period)
+  const filtered = useMemo(
+    () =>
+      trips.filter((t) =>
+        (t.from + " " + t.to).toLowerCase().includes(query.toLowerCase()),
+      ),
+    [trips, query],
+  )
+  const matches = useMemo(
+    () =>
+      filtered.filter(
+        (t) =>
+          day(t.start) >= from &&
+          day(t.start) >= first &&
+          (!to || day(t.start) <= to),
+      ),
+    [filtered, from, first, to],
   )
   const stats = useMemo(
-    () => matches.map((x) => analyze(x, s.options.limits)),
-    [s.trips, s.options.limits, query, from, to, period, s.current],
+    () => matches.map((t) => analyze(t, s.options.limits)),
+    [matches, s.options.limits],
   )
+  const prior = useMemo(() => {
+    if (!analytics || from || to) return
+    const range = previousRange(first, period)
+    if (!range) return
+    const previous = filtered.filter(
+      (t) => day(t.start) >= range[0] && day(t.start) <= range[1],
+    )
+    return {
+      range,
+      count: previous.length,
+      km: sum(previous.map((t) => analyze(t, s.options.limits).km)),
+    }
+  }, [analytics, from, to, first, period, filtered, s.options.limits])
   const t = trips.find((x) => x.id === id),
     chosen = matches.find((x) => x.id === sel) ?? matches[0]
   if (t) return <Replay trip={t} trips={trips} />
@@ -383,6 +467,8 @@ export function Trips({
       )
       .slice()
       .reverse() ?? []
+  const totalKm = sum(stats.map((a) => a.km)),
+    totalCost = sum(stats.map((a) => a.cost))
   const series: Record<string, [(number | undefined)[], string]> = {
     Distance: [stats.map((a) => a.km), "km"],
     "Fuel consumption": [stats.map((a) => a.eff), "L/100 km est."],
@@ -394,7 +480,10 @@ export function Trips({
     <div className="stack">
       <section className="card panel stack">
         <div className="row wrap">
-          <h2>{analytics ? "Historical trends" : "Trip history"}</h2>
+          <h2>
+            {analytics ? <ChartSpline /> : <Route />}
+            {analytics ? "Historical trends" : "Trip history"}
+          </h2>
           <Exports trips={matches} />
         </div>
         <div className="tools filter">
@@ -425,11 +514,37 @@ export function Trips({
         <Facts
           items={{
             Trips: matches.length,
-            Distance: num(sum(stats.map((a) => a.km))) + " km",
+            Distance: totalKm == null ? "N/A" : num(totalKm) + " km",
             Duration: duration(sum(stats.map((a) => a.seconds)) ?? 0),
-            "Est. fuel cost": "RM " + num(sum(stats.map((a) => a.cost)), 2),
+            "Est. fuel cost":
+              totalCost == null ? "N/A" : "RM " + num(totalCost, 2),
           }}
         />
+        {analytics && (
+          <div className="comparison">
+            {prior ? (
+              <>
+                <small>Previous period · {prior.range.join(" – ")}</small>
+                <b>
+                  {prior.count} trips · {num(prior.km)} km
+                </b>
+                <small>
+                  Change to date · {matches.length - prior.count > 0 ? "+" : ""}
+                  {matches.length - prior.count} trips
+                  {prior.km != null &&
+                    totalKm != null &&
+                    " · " + num(totalKm - prior.km) + " km change"}
+                </small>
+              </>
+            ) : (
+              <small>
+                {from || to
+                  ? "Clear custom dates to compare calendar periods."
+                  : "Select Daily, Weekly or Monthly to compare with the previous calendar period."}
+              </small>
+            )}
+          </div>
+        )}
       </section>
       {analytics && (
         <>
@@ -444,6 +559,7 @@ export function Trips({
               ))}
             </select>
             <Graph
+              key={metric + period}
               title={metric}
               unit={series[metric][1]}
               data={
@@ -482,32 +598,11 @@ export function Trips({
       {!matches.length && (
         <p className="card empty">No journeys match this view.</p>
       )}
-      {matches.map((t, i) => (
-        <button
-          key={t.id}
-          className="card panel tripRow"
-          onClick={() => go("Trips", t)}
-        >
-          <MapPin />
-          <div>
-            <b>
-              {t.from} – {t.to}
-            </b>
-            <small>
-              {date(t.start)} · {time(t.start)}
-            </small>
-          </div>
-          <span>
-            <Route />
-            {num(stats[i].km)} km
-          </span>
-          <span>
-            <Clock3 />
-            {duration(stats[i].seconds)}
-          </span>
-          <span>{num(stats[i].eff)} L/100 km est.</span>
-        </button>
-      ))}
+      <div className="journeyList">
+        {matches.map((t, i) => (
+          <Journey key={t.id} trip={t} report={stats[i]} />
+        ))}
+      </div>
     </div>
   )
 }

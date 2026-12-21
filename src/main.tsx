@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react"
+import { useState, useEffect, useMemo, useCallback } from "react"
 import { createRoot } from "react-dom/client"
 import "@fontsource-variable/inter/index.css"
 import "./style.css"
@@ -75,14 +75,17 @@ function Home({ last }: { last?: Trip }) {
     v = car(),
     { go, show } = useNav(),
     t = s.draft ?? last,
-    r = t && analyze(t, s.options.limits),
+    r = useMemo(() => t && analyze(t, s.options.limits), [t, s.options.limits]),
     demo = isDemo(),
     active = !!s.draft
+  const live = current()
   const list = s.recent.map((p, i) => ({
     ...p,
     km: active && i === s.recent.length - 1 ? r?.km : undefined,
     minutes: active && t ? (p.t - t.start) / 60000 : undefined,
   }))
+  if (!live.t && list.length)
+    list.push({ t: 0, km: undefined, minutes: undefined })
   const link = () => t && go(active ? "Map" : "Trips", active ? undefined : t)
   return (
     <div className="home">
@@ -95,7 +98,7 @@ function Home({ last }: { last?: Trip }) {
         <div className="vehicleInfo">
           <div className="eyebrow">
             <CarFront />
-            My vehicle
+            {demo ? "Demo vehicle" : "Active vehicle"}
           </div>
           <button className="carName" onClick={() => show("Vehicles")}>
             {v.name}
@@ -107,6 +110,24 @@ function Home({ last }: { last?: Trip }) {
             {v.capacity}L{demo ? " Turbo" : ""}
             <i />
             {num(v.odo, 0)} km
+          </div>
+          <div className="signals" aria-label="Sensor status">
+            <span className={!demo && s.status === "Connected" ? "on" : ""}>
+              <Bluetooth />
+              OBD-II ·{" "}
+              {demo ? "Demo" : s.status === "Disconnected" ? "Off" : s.status}
+            </span>
+            <span className={!demo && live.lat != null ? "on" : ""}>
+              <Radio />
+              GPS ·{" "}
+              {demo
+                ? "Demo"
+                : !s.gps
+                  ? "Off"
+                  : live.lat != null
+                    ? "Fix"
+                    : "Searching"}
+            </span>
           </div>
           <div className="actions">
             <button
@@ -153,7 +174,7 @@ function Home({ last }: { last?: Trip }) {
             OBD-II {fmt("speed", current().speed)} km/h · GPS{" "}
             {fmt("gps", current().gps)} km/h
           </span>
-          {speedCheck(s.recent) && (
+          {!!live.t && speedCheck(s.recent) && (
             <b className="amber">
               Speed mismatch · check GPS reception and adapter
             </b>
@@ -161,7 +182,7 @@ function Home({ last }: { last?: Trip }) {
         </div>
       )}
       <div className="sectionHead row">
-        <h2>{demo ? "Vehicle telemetry" : "Live telemetry"}</h2>
+        <h2>{demo ? "Demo telemetry" : "Vehicle telemetry"}</h2>
         <button className="textBtn" onClick={() => show("Customise widgets")}>
           <SlidersHorizontal />
           Customise
@@ -169,7 +190,13 @@ function Home({ last }: { last?: Trip }) {
       </div>
       <div className="metrics">
         {s.options.widgets.map((k) => (
-          <Metric key={k} k={k} points={list} click={() => show(k)} />
+          <Metric
+            demo={demo}
+            key={k}
+            k={k}
+            points={list}
+            click={() => show(k)}
+          />
         ))}
       </div>
       <div className="lower">
@@ -225,8 +252,12 @@ function Home({ last }: { last?: Trip }) {
           <Score report={r} />
           <div className="scoringFoot">
             <ShieldCheck />
-            {active ? "Current trip" : "Last trip"} · {r?.events.length ?? 0}{" "}
-            recorded events
+            {!r
+              ? "No trip recorded"
+              : (active ? "Current trip" : "Last trip") +
+                " · " +
+                r.events.length +
+                " recorded events"}
           </div>
         </section>
       </div>
@@ -246,7 +277,7 @@ function DialogBody({ d }: { d: Dialog }) {
         <p>
           {isDemo()
             ? "Demo mode uses simulated telemetry, journeys and scans. Your real vehicle records are kept separate."
-            : "Only available sensor readings appear on this profile. Missing values are shown as dashes."}
+            : "Only available sensor readings appear on this profile. Missing readings appear as N/A."}
         </p>
         <Vehicles />
       </>
@@ -412,7 +443,9 @@ function DialogBody({ d }: { d: Dialog }) {
           ? "Simulated data"
           : k === "rate" && current().derived
             ? "Estimated from mass airflow"
-            : "Available readings"}{" "}
+            : !current().t && s.recent.length
+              ? "Stale · recent history"
+              : "Recent readings"}{" "}
         · {fields[k][1]}
       </p>
       <button onClick={() => go("Analytics")}>Historical analytics</button>
@@ -466,15 +499,20 @@ function App() {
     if (!isDemo() && s.draft && (velocity(current()) ?? 0) > 10)
       focus(s.draft.id)
   }, [s.draft])
-  function go(p: Page, t?: Trip) {
+  const go = useCallback((p: Page, t?: Trip) => {
     set(p)
     detail(t?.id)
     show(undefined)
     window.scrollTo(0, 0)
-  }
+  }, [])
+  const navigation = useMemo(() => ({ go, show }), [go])
   useEffect(() => {
     document.documentElement.classList.toggle("light", s.options.light)
   }, [s.options.light])
+  const trips = useMemo(
+    () => s.trips.filter((t) => t.car === s.current),
+    [s.trips, s.current],
+  )
   if (!s.loaded)
     return (
       <div className="launch">
@@ -482,8 +520,7 @@ function App() {
         {s.message}
       </div>
     )
-  const trips = s.trips.filter((t) => t.car === s.current),
-    latest = trips[0],
+  const latest = trips[0],
     demo = isDemo()
   function nav(p: Page) {
     const Icon = pages[p]
@@ -500,7 +537,7 @@ function App() {
     )
   }
   return (
-    <Navigation.Provider value={{ go, show }}>
+    <Navigation.Provider value={navigation}>
       <div className={"shell " + (collapsed ? "collapsed" : "")}>
         {s.draft &&
           !demo &&
@@ -546,7 +583,11 @@ function App() {
                 page
               )}
             </h1>
-            <div className="tools top">
+            <div
+              className={
+                "tools top" + (s.draft && page !== "Home" ? " recording" : "")
+              }
+            >
               {s.draft && page !== "Home" && (
                 <button
                   className="stop compact"
@@ -595,7 +636,10 @@ function App() {
           {page === "Home" ? (
             <Home last={latest} />
           ) : page === "Map" ? (
-            <MapPanel trip={s.draft ?? (demo ? latest : undefined)} />
+            <MapPanel
+              key={s.draft?.id ?? s.current}
+              trip={s.draft ?? (demo ? latest : undefined)}
+            />
           ) : page === "Trips" || page === "Analytics" ? (
             <Trips
               id={id}
@@ -604,15 +648,17 @@ function App() {
               key={page}
             />
           ) : page === "Diagnostics" ? (
-            <Diagnostics />
+            <Diagnostics key={s.current} />
           ) : page === "Settings" ? (
             <Settings />
           ) : page === "Vehicles" ? (
-            <section className="card panel">
-              <Vehicles />
-            </section>
+            <Vehicles garage />
           ) : (
-            <Records key={page} trips={trips} fuel={page === "Fuel & costs"} />
+            <Records
+              key={page + s.current}
+              trips={trips}
+              fuel={page === "Fuel & costs"}
+            />
           )}
         </main>
         <nav className="mobileNav">

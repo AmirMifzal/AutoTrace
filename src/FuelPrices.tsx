@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { RefreshCw } from "lucide-react"
+import { Fuel, RefreshCw } from "lucide-react"
 import { car, refreshPrices, useStore, vehicle } from "./store"
 import {
   defaultGrade,
@@ -43,6 +43,10 @@ export function FuelPrices({ litres }: { litres?: number }) {
   const budi = choice.grade === "ron95_budi95"
   const rate = budi && active.remaining === 0 ? active.standard : active.price
   const estimate = fuelCost(litres, active)
+  const subsidised =
+    budi && active.remaining != null && litres != null
+      ? Math.min(active.remaining, litres)
+      : 0
   const time = prices?.checkedAt
     ? new Intl.DateTimeFormat("en-GB", {
         timeZone: "Asia/Kuala_Lumpur",
@@ -69,7 +73,10 @@ export function FuelPrices({ litres }: { litres?: number }) {
     <div className="stack fuelPrices">
       <div className="row wrap">
         <div>
-          <h2>Malaysia fuel prices</h2>
+          <h2>
+            <Fuel />
+            Malaysia fuel prices
+          </h2>
           <small>
             {prices ? "Effective " + prices.date + " · " : ""}
             <a
@@ -186,6 +193,32 @@ export function FuelPrices({ litres }: { litres?: number }) {
           </span>
         )}
       </div>
+      {estimate != null && litres != null && (
+        <div className="costSplit">
+          {(budi
+            ? ([
+                ["BUDI95", subsidised, active.price],
+                ["RON95", litres - subsidised, active.standard],
+              ] as const)
+            : ([
+                [
+                  choice.grade === "manual" ? "Manual" : grades[choice.grade],
+                  litres,
+                  active.price,
+                ],
+              ] as const)
+          ).map(([name, l, price]) =>
+            l > 0 && price != null ? (
+              <div key={name} className="row wrap">
+                <small>
+                  {name} · {num(l, 2)} L × {money(price)}
+                </small>
+                <b>RM {num(l * price, 2)}</b>
+              </div>
+            ) : null,
+          )}
+        </div>
+      )}
       {budi && (
         <small>
           Enter your balance each month. Saved trips reduce this local estimate.

@@ -26,6 +26,11 @@ export type Point = Partial<Record<Key, number>> & {
   maf?: number
   derived?: boolean
 }
+// Adapter snapshots already filter individual PIDs. A stalled sampler must
+// not leave its entire last snapshot on the live dashboard.
+export function freshPoint(p: Point | undefined, now = Date.now()): Point {
+  return p && now >= p.t && now - p.t < 3500 ? p : { t: 0 }
+}
 export type Fix = Point & { lat: number; lng: number }
 export const located = (p?: Point): p is Fix => p?.lat != null && p.lng != null
 export const coords = (p?: Point) =>

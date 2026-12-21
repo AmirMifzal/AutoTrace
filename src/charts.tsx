@@ -1,4 +1,4 @@
-import { useId, useState } from "react"
+import { useId, useState, memo } from "react"
 import {
   fields,
   fmt,
@@ -39,7 +39,7 @@ export const icons = {
   km: Route,
   minutes: Clock3,
 }
-export function Spark({
+export const Spark = memo(function Spark({
   series,
   color,
   small = false,
@@ -53,9 +53,7 @@ export function Spark({
   const id = "g" + useId().replace(/\W/g, "")
   const nums = [...series, ...(other ?? [])].filter((x) => x != null)
   if (nums.length === 0)
-    return small ? (
-      <div className="missing">No recent readings</div>
-    ) : (
+    return small ? null : (
       <p className="empty">No readings for this selection</p>
     )
   const max = nums.reduce((a, b) => Math.max(a, b)),
@@ -129,19 +127,33 @@ export function Spark({
       {other && paths(other, "#fca554", false)}
     </svg>
   )
-}
+})
 export function Metric({
   k,
   points,
   click,
+  demo,
 }: {
+  demo: boolean
   k: Key
   points: Point[]
   click: () => void
 }) {
   const [title, unit, color] = fields[k],
     Icon = icons[k],
-    p = points.at(-1)
+    p = points.at(-1),
+    available = p?.[k] != null,
+    stale = !available && points.some((x) => x[k] != null),
+    source =
+      k === "gps"
+        ? "GPS"
+        : k === "motion"
+          ? "Phone"
+          : k === "minutes" || k === "km"
+            ? "Trip"
+            : k === "eff" || (k === "rate" && p?.derived)
+              ? "Estimated"
+              : "OBD-II"
   return (
     <button className="card metric" onClick={click}>
       <div className="flex items-center gap-2">
@@ -152,17 +164,22 @@ export function Metric({
       <div className="reading">
         {fmt(k, p?.[k])} <small>{unit}</small>
       </div>
+      <small className={"metricSource " + (stale ? "amber" : "")}>
+        {demo ? "Demo" : available ? "Live" : stale ? "Stale" : "Unavailable"} ·{" "}
+        {source}
+      </small>
       <Spark small series={points.map((p) => p[k])} color={color} />
     </button>
   )
 }
-export function Graph({
+export const Graph = memo(function Graph({
   data,
   title,
   unit,
-  color = "#398dff",
+  color = "var(--blue)",
   labels,
   other,
+  otherLabel = "GPS",
 }: {
   data: (number | undefined)[]
   title: string
@@ -170,55 +187,115 @@ export function Graph({
   color?: string
   labels: string[]
   other?: (number | undefined)[]
+  otherLabel?: string
 }) {
   const [idx, set] = useState<number>()
-  const i = idx == null ? data.length - 1 : Math.min(idx, data.length - 1)
-  if (!data.length) return <p className="empty">No history available</p>
+  const values = [...data, ...(other ?? [])].filter((x) => x != null)
+  if (!values.length)
+    return (
+      <p className="empty">
+        No {title.toLowerCase()} readings for this selection
+      </p>
+    )
+  if (data.length === 1)
+    return (
+      <div className="row wrap">
+        <h3>{title}</h3>
+        <small>{labels[0]}</small>
+        <b>
+          {num(data[0])} {unit}
+          {other && " · " + otherLabel + " " + num(other[0]) + " " + unit}
+        </b>
+      </div>
+    )
+  const min = values.reduce((a, b) => Math.min(a, b)),
+    max = values.reduce((a, b) => Math.max(a, b))
+  const last = data.length - 1,
+    i = Math.min(idx ?? last, last),
+    pct = (100 * i) / Math.max(1, last)
+  const ticks = max === min ? [min] : [max, (max + min) / 2, min]
+  const inspect = (e: React.PointerEvent<HTMLDivElement>) => {
+    const b = e.currentTarget.getBoundingClientRect()
+    set(
+      Math.max(
+        0,
+        Math.min(last, Math.round((last * (e.clientX - b.left)) / b.width)),
+      ),
+    )
+  }
   return (
     <div className="graph">
-      <div className="row">
-        <b>{title}</b>
-        <span>{labels[i]}</span>
+      <div className="row wrap">
+        <h3>
+          {title} <small>{unit}</small>
+        </h3>
+        <small>{labels[i]}</small>
       </div>
-      <strong style={{ color }}>
-        {num(data[i])} {unit}
-      </strong>{" "}
-      {other && (
-        <strong className="amber">
-          {" "}
-          · {num(other[i])} {unit}
-        </strong>
-      )}
-      <div
-        className="relative"
-        onPointerMove={(e) => {
-          const b = e.currentTarget.getBoundingClientRect()
-          set(Math.round(((data.length - 1) * (e.clientX - b.left)) / b.width))
-        }}
-      >
-        <Spark color={color} series={data} other={other} />
-        {idx != null && (
-          <div
-            className="cursor"
-            style={{ left: (100 * i) / Math.max(data.length - 1, 1) + "%" }}
-          />
+      <div className="legend tools">
+        <small>
+          <i style={{ background: color }} />
+          {otherLabel === "GPS" && other ? "OBD-II" : title}{" "}
+          <b>{num(data[i])}</b>
+        </small>
+        {other && (
+          <small>
+            <i style={{ background: "#fca554" }} />
+            {otherLabel} <b>{num(other[i])}</b>
+          </small>
         )}
       </div>
+      <div className="chartArea">
+        <div className="axis">
+          {ticks.map((n, j) => (
+            <small
+              key={j}
+              style={{ top: (max === min ? 50 : 12 + 34 * j) + "%" }}
+            >
+              {num(n, max - min < 2 ? 2 : 1)}
+            </small>
+          ))}
+        </div>
+        <div
+          className="relative trace"
+          onPointerDown={inspect}
+          onPointerMove={inspect}
+          onPointerLeave={(e) => {
+            if (e.pointerType === "mouse") set(undefined)
+          }}
+        >
+          <Spark color={color} series={data} other={other} />
+          {idx != null && (
+            <div className="cursor" style={{ left: pct + "%" }}>
+              <div role="tooltip" className={pct > 50 ? "tip rightTip" : "tip"}>
+                {labels[i]}
+                <br />
+                {num(data[i])} {unit}
+                {other && (
+                  <>
+                    <br />
+                    {otherLabel} · {num(other[i])}
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
       <input
-        aria-label="Inspect data point"
+        aria-label={"Inspect " + title}
         type="range"
         min={0}
-        max={data.length - 1}
+        max={last}
         value={i}
         onChange={(e) => set(+e.target.value)}
       />
       <div className="row">
         <small>{labels[0]}</small>
-        <small>{labels.at(-1)}</small>
+        {last > 0 && <small>{labels[last]}</small>}
       </div>
     </div>
   )
-}
+})
 export function SensorGraph({
   points,
   k,
@@ -234,13 +311,11 @@ export function SensorGraph({
   return (
     <Graph
       title={
-        title +
-        (compare
-          ? " · comparison in orange"
-          : k === "speed"
-            ? " · GPS in orange"
-            : "")
+        k === "rate" && rows.some((p) => p.derived)
+          ? "Fuel rate (includes estimates)"
+          : title
       }
+      otherLabel={compare ? "Comparison" : "GPS"}
       unit={unit}
       color={color}
       labels={rows.map((p) => time(p.t))}

@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import {
   analyze,
   finish,
+  freshPoint,
   enrich,
   exportFile,
   createTrip,
@@ -94,4 +95,16 @@ test("exports retain blank values and route points", () => {
   assert.equal(JSON.parse(exportFile([t], "json"))[0].points[0].speed, 0)
   assert.match(exportFile([t], "csv"), /Z,,,,0,/)
   assert.equal(analyze(examples()[0], limits).score, 92)
+})
+
+test("live snapshots expire without changing recorded data or losing a real zero", () => {
+  const stopped = { t: 5000, speed: 0, rpm: 720 }
+  assert.equal(freshPoint(stopped, 8499).speed, 0)
+  for (const p of [
+    freshPoint(stopped, 4999),
+    freshPoint(stopped, 8500),
+    freshPoint(undefined, 5000),
+  ])
+    assert.deepEqual(p, { t: 0 })
+  assert.equal(stopped.rpm, 720)
 })

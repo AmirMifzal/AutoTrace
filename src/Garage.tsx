@@ -12,6 +12,10 @@ import {
   LocateFixed,
   Smartphone,
   Settings2,
+  ShieldCheck,
+  Ruler,
+  Database,
+  SlidersHorizontal,
 } from "lucide-react"
 import {
   type Vehicle,
@@ -42,63 +46,112 @@ import {
   useStore,
 } from "./store"
 import { useNav } from "./ui"
-export function Vehicles() {
+export function Vehicles({ garage = false }: { garage?: boolean }) {
   const s = useStore(),
     { show } = useNav()
   return (
-    <div className="stack">
-      {s.vehicles.map((v) => (
-        <div className="tools" key={v.id}>
-          <button
-            className="vehicle"
-            disabled={!!s.draft}
-            aria-pressed={v.id === s.current}
-            onClick={() =>
-              act(async () => {
-                if (v.id !== s.current) await select(v.id)
-                show()
-              })
+    <div className={garage ? "garage" : "stack"}>
+      {s.vehicles.map((v) => {
+        const active = v.id === s.current,
+          connected = active && s.status === "Connected" && s.pids.length > 0
+        const pids = connected ? s.pids : s.scans[v.id]?.[0]?.pids
+        return (
+          <div
+            className={
+              garage ? "card profile" + (active ? " active" : "") : "tools"
             }
+            key={v.id}
           >
-            {v.image ? <img src={v.image} alt="" /> : <CarFront />}
-            <div>
-              {v.name}
-              <small>
-                {v.year} ·{" "}
-                {v.id === "demo" ? "Demo data" : num(v.odo, 0) + " km"}
-              </small>
-            </div>
-            {v.id === s.current && <Check />}
-          </button>
-          {v.id !== "demo" &&
-            (v.id === s.current ? (
-              <button
-                className="icon"
-                aria-label="Edit vehicle"
-                disabled={!!s.draft}
-                onClick={() => show("Edit vehicle")}
-              >
-                <Pencil />
-              </button>
-            ) : (
-              <button
-                className="icon"
-                aria-label={"Delete " + v.name}
-                disabled={!!s.draft}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      "Delete " + v.name + " and all of its local records?",
+            <button
+              className="vehicle"
+              disabled={!!s.draft}
+              aria-pressed={v.id === s.current}
+              onClick={() =>
+                act(async () => {
+                  if (v.id !== s.current) await select(v.id)
+                  show()
+                })
+              }
+            >
+              {v.image ? <img src={v.image} alt="" /> : <CarFront />}
+              <div>
+                {garage && (
+                  <small className="profileStatus">
+                    {active ? "Active vehicle" : "Select vehicle"}
+                  </small>
+                )}
+                <b>{v.name}</b>
+                <small>
+                  {v.year} ·{" "}
+                  {v.id === "demo" ? "Demo data" : num(v.odo, 0) + " km"}
+                </small>
+              </div>
+              {active && <Check />}
+            </button>
+            {garage && (
+              <div className="profileSpec">
+                <small>
+                  {v.make} · {v.model} · {v.capacity} L · {v.fuel} ·{" "}
+                  {v.transmission}
+                </small>
+                <b>
+                  {v.id === "demo"
+                    ? "Demo"
+                    : connected
+                      ? "Connected"
+                      : "Last scan"}{" "}
+                  ·{" "}
+                  {pids?.length
+                    ? pids.length + " supported PIDs"
+                    : "PID compatibility unknown"}
+                </b>
+                {pids?.length ? (
+                  <small>
+                    {[
+                      ["0D", "Speed"],
+                      ["0C", "RPM"],
+                      ["2F", "Fuel level"],
+                      ["5E", "Fuel rate"],
+                    ]
+                      .map(
+                        ([id, name]) =>
+                          name + " " + (pids.includes(id) ? "✓" : "N/A"),
+                      )
+                      .join("  ·  ")}
+                  </small>
+                ) : null}
+              </div>
+            )}
+            {v.id !== "demo" &&
+              (v.id === s.current ? (
+                <button
+                  className="icon"
+                  aria-label="Edit vehicle"
+                  disabled={!!s.draft}
+                  onClick={() => show("Edit vehicle")}
+                >
+                  <Pencil />
+                </button>
+              ) : (
+                <button
+                  className="icon"
+                  aria-label={"Delete " + v.name}
+                  disabled={!!s.draft}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        "Delete " + v.name + " and all of its local records?",
+                      )
                     )
-                  )
-                    void act(() => removeCar(v.id))
-                }}
-              >
-                <Trash2 />
-              </button>
-            ))}
-        </div>
-      ))}
+                      void act(() => removeCar(v.id))
+                  }}
+                >
+                  <Trash2 />
+                </button>
+              ))}
+          </div>
+        )
+      })}
       <button
         disabled={!!s.draft}
         className="primary"
@@ -303,7 +356,9 @@ export function Connections() {
           <button disabled={!!s.draft} onClick={() => act(disconnect)}>
             Disconnect all
           </button>
-          <button onClick={() => show()}>Done</button>
+          <button className="dialogDone" onClick={() => show()}>
+            Done
+          </button>
         </>
       )}
     </div>
@@ -323,7 +378,17 @@ export function Settings() {
     { show } = useNav(),
     o = s.options
   return (
-    <div className="stack">
+    <div className="stack settingsLayout">
+      <section className="card panel stack">
+        <h2>
+          <ShieldCheck /> Connectivity & permissions
+        </h2>
+        <small>
+          Bluetooth and location access are requested when enabled. Manage
+          ongoing permissions in your browser or Android settings.
+        </small>
+        <Connections />
+      </section>
       <section className="card panel stack">
         <h2>
           <Settings2 />
@@ -353,7 +418,15 @@ export function Settings() {
         <button onClick={() => show("Customise widgets")}>
           Customise widgets
         </button>
-        <Price />
+        <h3>
+          <Ruler />
+          Malaysian units
+        </h3>
+        <small>km · km/h · °C · L/100 km · MYR (RM)</small>
+        <details>
+          <summary>Fuel type & pricing</summary>
+          <Price />
+        </details>
       </section>
       <form
         className="card panel stack"
@@ -367,7 +440,10 @@ export function Settings() {
           tell("Thresholds saved")
         }}
       >
-        <h2>Event thresholds</h2>
+        <h2>
+          <SlidersHorizontal />
+          Event thresholds
+        </h2>
         <div className="formGrid">
           {(Object.keys(captions) as (keyof Limits)[]).map((k) => (
             <label key={k}>
@@ -391,13 +467,15 @@ export function Settings() {
       </form>
       {import.meta.env.VITE_ARCHIVE === "true" && !android && <Archive />}
       <section className="card panel stack">
-        <h2>Privacy &amp; storage</h2>
+        <h2>
+          <Database />
+          Privacy &amp; data management
+        </h2>
         <p>
           Trips, diagnostic locations and images stay on this device. Online
           maps send the selected view and search queries to Google. Exports
           include coordinates. Use a locked device and protect exported files.
         </p>
-        <Connections />
         <button className="danger" onClick={() => show("Delete data")}>
           Delete local data
         </button>

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useMemo } from "react"
 import { MapPin, LocateFixed, Search, Layers, TrafficCone } from "lucide-react"
 import {
+  duration,
+  num,
   coords,
   fields,
   fmt,
@@ -24,8 +26,7 @@ const shade = (p: Point, k: Scale) => {
     : colours[Math.min(3, Math.max(0, Math.floor((4 * v) / scale[k])))]
 }
 type XY = [number, number]
-function project(points: Point[], demo: boolean) {
-  const fix = points.filter(located)
+function project(fix: Fix[], demo: boolean) {
   let minX = Infinity,
     minY = Infinity,
     maxX = -Infinity,
@@ -131,6 +132,7 @@ export function Plot({
   events = [],
   jump,
   mini = false,
+  thumbnail = false,
 }: {
   points: Point[]
   demo: boolean
@@ -139,21 +141,23 @@ export function Plot({
   events?: { index: number; label: string }[]
   jump?: (i: number) => void
   mini?: boolean
+  thumbnail?: boolean
 }) {
-  const toXY = useMemo(
-    () => project(points, demo),
-    [points, demo, points.length],
-  )
-  const projectMini = (p: Fix): XY => {
-    const [x, y] = toXY(p)
-    return [x, (y - 130) * 0.68 + 130]
-  }
-  const stride = Math.max(1, Math.floor(points.length / 1000))
-  const route = points.flatMap((p, i) =>
-    located(p) && (i % stride === 0 || i === points.length - 1)
-      ? [{ i, xy: mini ? projectMini(p) : toXY(p), p }]
-      : [],
-  )
+  // Reuse projected geometry as the playback cursor moves. Sample fixes,
+  // not raw frames, so sparse GPS still has both endpoints.
+  const { route, toXY } = useMemo(() => {
+    const fixes = points.filter(located)
+    const toXY = project(fixes, demo)
+    const stride = Math.max(1, Math.ceil(fixes.length / (mini ? 100 : 1000)))
+    const route = fixes
+      .filter((_, i) => i % stride === 0 || i === fixes.length - 1)
+      .map((p) => {
+        const xy = toXY(p)
+        if (mini) xy[1] = (xy[1] - 130) * 0.68 + 130
+        return { xy, p }
+      })
+    return { route, toXY }
+  }, [points, points.length, demo, mini])
   const current = points[at ?? points.length - 1]
   if (!route.length)
     return (
@@ -167,9 +171,11 @@ export function Plot({
     <div className={"plot " + (mini ? "mini" : "")}>
       <svg
         viewBox="0 0 720 260"
-        preserveAspectRatio={mini ? "xMidYMid slice" : "xMidYMid meet"}
+        preserveAspectRatio={
+          thumbnail ? "none" : mini ? "xMidYMid slice" : "xMidYMid meet"
+        }
       >
-        {demo && (
+        {demo && !thumbnail && (
           <g transform={mini ? "translate(0 41.6) scale(1 .68)" : ""}>
             <City />
           </g>
@@ -200,7 +206,7 @@ export function Plot({
           <polyline
             points={line}
             stroke="#308aff"
-            strokeWidth="6"
+            strokeWidth={thumbnail ? 14 : 6}
             strokeLinejoin="round"
             fill="none"
           />
@@ -213,7 +219,7 @@ export function Plot({
             fill={i ? "#3587ff" : "#12c899"}
             stroke="white"
             strokeWidth="4"
-            r="9"
+            r={thumbnail ? 18 : 9}
           />
         ))}
         {events.map(({ index, label }) => {
@@ -226,6 +232,10 @@ export function Plot({
               onClick={() => jump?.(index)}
               style={{ cursor: "pointer" }}
             >
+              <title>
+                {label} · {time(p.t)}
+              </title>
+              <circle r="23" cx={x} cy={y} fill="transparent" />
               <circle
                 cx={x}
                 cy={y}
@@ -271,7 +281,9 @@ export function Plot({
           </g>
         )}
       </svg>
-      <small>{demo ? "Illustrative map" : "Offline route · north up"}</small>
+      {!thumbnail && (
+        <small>{demo ? "Illustrative map" : "Offline route · north up"}</small>
+      )}
     </div>
   )
 }
@@ -325,6 +337,7 @@ function GoogleView({
             new google.maps.Map(ref.current, {
               center: { lat: 3.14, lng: 101.7 },
               zoom: 14,
+              fullscreenControl: false,
               mapTypeControl: false,
               streetViewControl: false,
             }),
@@ -369,7 +382,7 @@ function GoogleView({
       last = row
     }
     if (!bounds.isEmpty() && points.length > 1 && follow.current) {
-      map.fitBounds(bounds, 42)
+      map.fitBounds(bounds, { top: 80, left: 28, right: 28, bottom: 36 })
       follow.current = false
     }
     for (const e of events) {
@@ -513,27 +526,44 @@ export function MapPanel({
     [selected, pick] = useState<number>()
   const points = trip?.points ?? s.recent,
     at = index ?? selected ?? points.length - 1,
-    p = points[at] ?? current()
-  const events = useMemo(
-    () => (trip ? analyze(trip, s.options.limits).events : []),
+    recorded = !!onIndex || selected != null || (!s.draft && !!trip),
+    p = recorded ? (points[at] ?? { t: 0 }) : current()
+  const report = useMemo(
+    () => (trip ? analyze(trip, s.options.limits) : undefined),
     [trip, s.options.limits],
   )
+  const events = report?.events ?? []
   const jump = (i: number) => {
     pick(i)
     onIndex?.(i)
   }
   return (
-    <section className="card panel stack">
+    <section className="card panel stack mapPanel">
       <div className="row wrap">
         <h2>
           <MapPin />
-          {trip && !s.draft ? "Journey route" : "Vehicle location"}
+          {onIndex
+            ? "Journey replay"
+            : s.draft
+              ? "Recording"
+              : isDemo()
+                ? "Demo journey"
+                : "Vehicle location"}
         </h2>
-        <div className="tools">
+        {report && (
+          <div className="tools">
+            <b>{num(report.km, 2)} km</b>
+            <small>{duration(report.seconds)}</small>
+            <small>{events.length} events</small>
+          </div>
+        )}
+      </div>
+      <div className="mapStage">
+        <div className="mapControls">
           {!trip && !isDemo() && (
             <button onClick={() => act(() => gps(!s.gps))}>
               <LocateFixed />
-              {s.gps ? "Disable GPS" : "Enable GPS"}
+              {s.gps ? "Stop GPS" : "Enable GPS"}
             </button>
           )}
           <select
@@ -543,17 +573,20 @@ export function MapPanel({
           >
             {Object.keys(scale).map((x) => (
               <option key={x} value={x}>
-                {fields[x as Key][0]}
+                {x === "speed" ? "Speed · OBD / GPS" : fields[x as Key][0]}
               </option>
             ))}
           </select>
         </div>
+        {online ? (
+          <GoogleView {...{ points, p, k, events, jump }} />
+        ) : (
+          <Plot
+            {...{ points, at: recorded || p.t ? at : -1, k, events, jump }}
+            demo={isDemo()}
+          />
+        )}
       </div>
-      {online ? (
-        <GoogleView {...{ points, p, k, events, jump }} />
-      ) : (
-        <Plot {...{ points, at, k, events, jump }} demo={isDemo()} />
-      )}
       <div className="tools legend">
         {colours.map((c, i) => (
           <small key={c}>
@@ -567,12 +600,19 @@ export function MapPanel({
       <div className="row wrap">
         <b>{coords(p)}</b>
         <span>
-          {p.t ? time(p.t) : "Waiting for data"} · OBD {fmt("speed", p.speed)}{" "}
+          {isDemo()
+            ? "Demo"
+            : recorded
+              ? "Recorded"
+              : located(p)
+                ? "Live"
+                : "Waiting for GPS"}{" "}
+          · {p.t ? time(p.t) : "No recent data"} · OBD {fmt("speed", p.speed)}{" "}
           km/h · GPS {fmt("gps", p.gps)} km/h · {fmt("rpm", p.rpm)} rpm ·{" "}
           {fmt("temp", p.temp)} °C
         </span>
       </div>
-      {events.some((e) => e.index === at) && (
+      {(recorded || !!p.t) && events.some((e) => e.index === at) && (
         <div className="inset">
           <b className="amber">
             {events

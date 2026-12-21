@@ -11,6 +11,7 @@ import { openDB } from "idb"
 import { Capacitor, registerPlugin } from "@capacitor/core"
 import { useSyncExternalStore } from "react"
 import {
+  freshPoint,
   type Point,
   type Scan,
   type Vehicle,
@@ -119,7 +120,10 @@ function patch(x: Partial<State>) {
 }
 export const car = () => s.vehicles.find((v) => v.id === s.current)!
 export const isDemo = () => s.current === "demo"
-export const current = () => s.recent.at(-1) ?? ({ t: 0 } as Point)
+export const current = (): Point => {
+  const p = s.recent.at(-1)
+  return p && isDemo() ? p : freshPoint(p)
+}
 let timer = 0
 export function tell(msg: unknown) {
   window.clearTimeout(timer)
@@ -604,9 +608,24 @@ export async function boot() {
   window.addEventListener("online", () => {
     if (s.priceError) void refreshPrices(true)
   })
+  let expired: Point | undefined
+  function checkFreshness() {
+    const p = s.recent.at(-1)
+    if (p && p !== expired && !isDemo() && !current().t) {
+      expired = p
+      // Notify subscribers once without inserting synthetic history.
+      patch({})
+    }
+  }
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) void refreshPrices()
+    if (!document.hidden) {
+      checkFreshness()
+      void refreshPrices()
+    }
   })
-  window.setInterval(tick, 1000)
+  window.setInterval(() => {
+    checkFreshness()
+    void tick()
+  }, 1000)
   void tick()
 }
