@@ -36,7 +36,7 @@ AutoTrace helps drivers see what happened at a particular point in a journey. Se
 
 | Area | Implemented capabilities |
 |---|---|
-| Live OBD-II dashboard | Customisable speed, RPM, coolant, intake, load, throttle, voltage and fuel widgets. Missing readings appear as dashes. |
+| Live OBD-II dashboard | Customisable speed, RPM, coolant, intake, load, throttle, voltage and fuel widgets. Missing readings appear as N/A. |
 | GPS and maps | Phone speed, position and heading, offline route plots, colour-coded segments and event markers. Google Maps adds traffic, satellite imagery, driving routes, ETA and nearby places. |
 | Trips and replay | Manual or movement-triggered recording, date filters, period summaries, trip comparison, variable-speed replay and CSV/JSON export. |
 | Diagnostics | Supported PID discovery, stored trouble codes, readiness monitors, freeze frame zero and timestamped scan history. Selected codes include inspection guidance. |
@@ -195,7 +195,9 @@ Copy [`.env.example`](.env.example) to `.env.local` for web settings. Restart Vi
 |---|---|---|---|
 | MYR (RM) | km · km/h | °C | L/100 km · km/L |
 
-Set the current price per litre in **Fuel & costs**. The initial RM 2.05 is an editable example. Each journey keeps its starting price. Manual fuel purchases remain separate from estimated trip costs.
+**Fuel & costs** checks [data.gov.my](https://data.gov.my/data-catalogue/fuelprice) daily in Malaysia time and caches the latest effective prices locally. Petrol and hybrid profiles default to RON95, diesel to Peninsular diesel. Select East Malaysia diesel, RON97, BUDI95 or a manual RM/L rate per vehicle. Saved trips keep their prices. Refuelling records are independent.
+
+For BUDI95, enter this vehicle’s remaining monthly litres. Completed trips reduce the estimated balance only. Excess litres use RON95. Reconcile manually with your actual balance. No government account is accessed. Set LIVE_FUEL=1 before running npm test to include the live API check.
 
 <a id="roadmap"></a>
 ## 🛣️ Development Roadmap

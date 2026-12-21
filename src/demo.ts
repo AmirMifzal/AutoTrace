@@ -19,7 +19,7 @@ export function examples():Trip[]{
  if(k>0&&k%2===0&&i===88)p.volts=11
  return p
  })
- return {id:'demo-'+k,car:'demo',start,end:points[n].t,price:2.05,from:pairs[k%4][0],to:pairs[k%4][1],points}
+ return {id:'demo-'+k,car:'demo',start,end:points[n].t,from:pairs[k%4][0],to:pairs[k%4][1],points}
  })
 }
 export const demoScan:Scan={t:Date.now()-3600000,location:'Kuala Lumpur',codes:[],pids:['01','04','05','0C','0D','0F','11','2F','42','5E'],ready:['MIL off','Misfire – ready','Fuel system – ready','Catalyst – ready'],freeze:{t:0}}

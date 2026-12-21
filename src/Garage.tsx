@@ -1,3 +1,4 @@
+import { FuelPrices } from "./FuelPrices"
 import { bluetooth } from "./ble"
 import { Archive } from "./Archive"
 import { useState } from "react"
@@ -131,6 +132,7 @@ export function VehicleForm({ edit }: { edit: boolean }) {
           capacity: +data.capacity,
           tank: +data.tank,
           odo: +data.odo,
+          pricing: v?.fuel === data.fuel ? v?.pricing : undefined,
           adapter: String(data.adapter),
           image,
         }
@@ -168,7 +170,7 @@ export function VehicleForm({ edit }: { edit: boolean }) {
               min={k === "year" ? 1886 : 0}
               max={k === "year" ? new Date().getFullYear() + 2 : undefined}
               step={k === "year" ? 1 : "any"}
-              defaultValue={v?.[k as keyof Vehicle]}
+              defaultValue={v?.[k as Exclude<keyof Vehicle, "pricing">]}
             />
           </label>
         ))}
@@ -404,32 +406,7 @@ export function Settings() {
   )
 }
 export function Price() {
-  const s = useStore()
-  return (
-    <form
-      className="tools"
-      onSubmit={(e) => {
-        e.preventDefault()
-        void configure({
-          price: Number(new FormData(e.currentTarget).get("price")),
-        })
-        tell("Price saved for future trips")
-      }}
-    >
-      <label>
-        Fuel price (RM/L)
-        <input
-          required
-          name="price"
-          type="number"
-          min="0"
-          step=".001"
-          defaultValue={s.options.price}
-        />
-      </label>
-      <button>Save price</button>
-    </form>
-  )
+  return <FuelPrices key={car().id} />
 }
 export function due(e: Entry, v: Vehicle) {
   return (e.at > 0 && v.odo >= e.at) || (e.due && e.due <= day(Date.now()))

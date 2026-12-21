@@ -1,4 +1,12 @@
 import { BleElm } from "./ble.ts"
+import {
+  type Prices,
+  updateCache,
+  fetchPrices,
+  malaysiaDay,
+  defaultGrade,
+  quote,
+} from "./prices.ts"
 import { openDB } from "idb"
 import { Capacitor, registerPlugin } from "@capacitor/core"
 import { useSyncExternalStore } from "react"
@@ -59,6 +67,9 @@ type Saved = {
   scans: Record<string, Scan[]>
 }
 type State = Saved & {
+  prices?: Prices
+  refreshing?: boolean
+  priceError?: string
   loaded: boolean
   trips: Trip[]
   draft?: Trip
@@ -317,13 +328,72 @@ export async function scan() {
       : "Read-only scan complete.",
   )
 }
+let retryAt = 0
+export async function refreshPrices(force = false) {
+  const day = malaysiaDay()
+  if (
+    s.refreshing ||
+    (!force && (s.prices?.checked === day || Date.now() < retryAt))
+  )
+    return
+  patch({ refreshing: true, priceError: undefined })
+  try {
+    if (!navigator.onLine) throw Error("Offline")
+    const prices = await updateCache(
+      s.prices,
+      day,
+      () => fetchPrices(day),
+      force,
+    )
+    if (!prices || prices === s.prices) throw Error("Prices unavailable")
+    patch({ prices })
+    const db = await database
+    await db.put("state", prices, "fuel")
+    // Resolve a first-use request that was still pending at trip start.
+    const d = s.draft
+    if (
+      d &&
+      !closing &&
+      (!d.effective || d.effective < prices.date) &&
+      d.grade &&
+      d.grade !== "manual" &&
+      prices.date <= malaysiaDay(d.start)
+    ) {
+      const priced = {
+        ...d,
+        ...quote(
+          car().pricing ?? { grade: d.grade },
+          prices,
+          malaysiaDay(d.start),
+        ),
+      }
+      patch({ draft: priced })
+      await db.put("state", { ...priced, points: [] }, "draft")
+    }
+    retryAt = 0
+  } catch {
+    retryAt = Date.now() + 900000
+    patch({
+      priceError: s.prices
+        ? "Refresh unavailable · cached prices"
+        : "Prices unavailable · offline or service error",
+    })
+  } finally {
+    patch({ refreshing: false })
+  }
+}
 export async function start() {
   if (s.draft || closing) return
   if (!isDemo() && !s.gps && s.status !== "Connected")
     throw Error("Enable GPS or connect your vehicle first.")
   if (navigator.storage?.persist)
     void navigator.storage.persist().catch(() => {})
-  const d = createTrip(s.current, s.options.price)
+  void refreshPrices()
+  const selected = car().pricing ?? { grade: defaultGrade(car().fuel) }
+  const d = {
+    ...createTrip(s.current, undefined),
+    ...quote(selected, s.prices),
+  }
   const db = await database
   const tx = db.transaction("state", "readwrite")
   if (await tx.store.get("draft"))
@@ -356,7 +426,7 @@ async function append(points: Point[]) {
     await tx.done
     if (s.draft?.id !== d.id) return
     d.points.push(...points)
-    patch({ draft: { ...d, end: p.t } })
+    patch({ draft: { ...s.draft, end: p.t } })
   }
   const prev = warnings(current(), s.options.limits)
   patch({ recent: [...s.recent, ...points].slice(-90) })
@@ -447,7 +517,24 @@ export async function stop() {
     })
     const report = analyze(t, s.options.limits)
     const vehicles = s.vehicles.map((v) =>
-      v.id === t.car ? { ...v, odo: v.odo + (report.km ?? 0) } : v,
+      v.id === t.car
+        ? {
+            ...v,
+            odo: v.odo + (report.km ?? 0),
+            pricing:
+              t.grade === "ron95_budi95" &&
+              t.remaining != null &&
+              v.pricing?.grade === t.grade &&
+              v.pricing.month === malaysiaDay(t.start).slice(0, 7)
+                ? {
+                    ...v.pricing,
+                    spent:
+                      (v.pricing.spent ?? 0) +
+                      Math.min(t.remaining, report.litres ?? 0),
+                  }
+                : v.pricing,
+          }
+        : v,
     )
     const tx = (await database).transaction(
       ["points", "state", "trips"],
@@ -493,6 +580,7 @@ export async function boot() {
   await tx.done
   patch({
     ...profile,
+    prices: await db.get("state", "fuel"),
     draft,
     trips: trips.sort((a, b) => b.start - a.start),
     recent:
@@ -503,6 +591,14 @@ export async function boot() {
   })
   if (draft && !android)
     tell("Recovered a trip. Stop to save it or re-enable location to continue.")
+  void refreshPrices()
+  window.setInterval(() => void refreshPrices(), 60000)
+  window.addEventListener("online", () => {
+    if (s.priceError) void refreshPrices(true)
+  })
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) void refreshPrices()
+  })
   window.setInterval(tick, 1000)
   void tick()
 }

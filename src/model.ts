@@ -1,3 +1,4 @@
+import { fuelCost, type Choice, type Quote } from "./prices.ts"
 export const fields = {
   speed: ["Vehicle speed", "km/h", "#368bff"],
   rpm: ["Engine RPM", "rpm", "#ac83ff"],
@@ -31,7 +32,7 @@ export const coords = (p?: Point) =>
   located(p)
     ? p.lat.toFixed(5) + ", " + p.lng.toFixed(5)
     : "Location unavailable"
-export type Trip = {
+export type Trip = Quote & {
   id: string
   car: string
   start: number
@@ -39,7 +40,6 @@ export type Trip = {
   from: string
   to: string
   points: Point[]
-  price: number
 }
 export type Scan = {
   t: number
@@ -61,6 +61,7 @@ export type Vehicle = {
   odo: number
   tank: number
   image: string
+  pricing?: Choice
   adapter: string
 }
 export type Entry = {
@@ -86,7 +87,7 @@ export const limits = {
 }
 export type Limits = typeof limits
 export const settings = {
-  price: 2.05,
+  price: undefined as number | undefined,
   light: false,
   auto: false,
   alerts: true,
@@ -293,7 +294,7 @@ export function analyze(trip: Trip, l: Limits) {
         ? idleFuel
         : undefined,
     litres: used,
-    cost: used == null ? undefined : used * trip.price,
+    cost: fuelCost(used, trip),
     eff:
       km && used != null && fuelSeconds >= covered * 0.9
         ? (100 * used) / km
@@ -305,7 +306,11 @@ export function analyze(trip: Trip, l: Limits) {
   }
 }
 export type Report = ReturnType<typeof analyze>
-export function createTrip(car: string, price: number, t = Date.now()): Trip {
+export function createTrip(
+  car: string,
+  price: number | undefined,
+  t = Date.now(),
+): Trip {
   return {
     car,
     price,
@@ -335,6 +340,10 @@ export function exportFile(trips: Trip[], type: "json" | "csv") {
       ...keys,
       "rateEstimated",
       "priceRM",
+      "grade",
+      "effective",
+      "budiRemainingL",
+      "standardRM",
     ].join(",") +
     "\n" +
     trips
@@ -349,6 +358,10 @@ export function exportFile(trips: Trip[], type: "json" | "csv") {
             ...keys.map((k) => p[k]),
             p.rate == null ? "" : !!p.derived,
             t.price,
+            t.grade,
+            t.effective,
+            t.remaining,
+            t.standard,
           ].join(","),
         ),
       )
